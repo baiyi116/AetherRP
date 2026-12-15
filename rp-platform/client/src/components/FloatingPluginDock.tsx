@@ -21,7 +21,10 @@ export const FloatingPluginDock: React.FC<FloatingPluginDockProps> = ({
   onStorageSynced,
 }) => {
   const [openId, setOpenId] = useState<string | null>(null);
-  const [pos, setPos] = useState<{ right: number; bottom: number }>({ right: 20, bottom: 132 });
+  const [pos, setPos] = useState<{ right: number; bottom: number }>(() => ({
+    right: typeof window !== 'undefined' && window.innerWidth < 768 ? 12 : 20,
+    bottom: typeof window !== 'undefined' && window.innerWidth < 768 ? 204 : 132,
+  }));
 
   if (plugins.length === 0) return null;
 

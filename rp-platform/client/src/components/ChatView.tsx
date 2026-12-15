@@ -877,8 +877,8 @@ export const ChatView: React.FC<Props> = ({
                 对话配置
               </button>
 
-              {showChatConfig && (
-                <div className="absolute right-0 mt-1.5 w-[min(86vw,320px)] bg-zinc-900/95 backdrop-blur border border-zinc-700 rounded-xl shadow-2xl p-3 z-40 space-y-3">
+              {showChatConfig && !isMobileLayout && (
+                <div className="absolute right-0 mt-1.5 w-80 max-h-[78vh] overflow-y-auto bg-zinc-900/95 backdrop-blur border border-zinc-700 rounded-xl shadow-2xl p-3 z-40 space-y-3">
                   <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                     <span className="text-xs font-semibold text-zinc-200">本对话配置</span>
                     <button onClick={() => setShowChatConfig(false)} className="text-zinc-400 hover:text-white">
@@ -1555,6 +1555,163 @@ export const ChatView: React.FC<Props> = ({
         </div>
       </div>
 
+      {showChatConfig && isMobileLayout && (
+        <div className="fixed inset-0 z-[99999] flex items-start justify-center p-3 pt-14">
+          <div
+            onClick={() => setShowChatConfig(false)}
+            className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 w-full max-w-md max-h-[80dvh] overflow-y-auto bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <span className="text-sm font-semibold text-zinc-100">本对话配置</span>
+              <button onClick={() => setShowChatConfig(false)} className="p-1 text-zinc-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">对话预设</label>
+                <select
+                  value={activePresetId}
+                  onChange={async (e) => {
+                    const updated = await api.updateChat(chat.id, { presetId: e.target.value });
+                    onChatUpdated(updated);
+                  }}
+                  className="w-full text-xs bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-2 text-zinc-200"
+                >
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">用户人设</label>
+                  <select
+                    value={activePersonaId}
+                    onChange={async (e) => {
+                      const updated = await api.updateChat(chat.id, { personaId: e.target.value });
+                      onChatUpdated(updated);
+                    }}
+                    className="w-full text-xs bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-2 text-zinc-200"
+                  >
+                    {personas.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">发包协议通道</label>
+                  <select
+                    value={chat.transportMode || 'standard'}
+                    onChange={async (e) => {
+                      const nextMode = e.target.value as 'standard' | 'squash' | 'tool_buffer';
+                      const updated = await api.updateChat(chat.id, { transportMode: nextMode });
+                      onChatUpdated(updated);
+                    }}
+                    className="w-full text-xs bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-2 text-zinc-200"
+                  >
+                    <option value="standard">标准直连（默认）</option>
+                    <option value="squash">压平重组</option>
+                    <option value="tool_buffer">工具封装</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowLbPicker((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs bg-zinc-950 hover:bg-zinc-800/80 border border-zinc-800 rounded-lg px-2.5 py-2 text-zinc-200"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-violet-400" />
+                    挂载世界书 ({effectiveLorebookCount})
+                  </span>
+                  <span className="text-[10px] text-zinc-400">{showLbPicker ? '收起' : '展开'}</span>
+                </button>
+                {showLbPicker && (
+                  <div className="mt-1.5 max-h-40 overflow-y-auto bg-zinc-950 border border-zinc-800 rounded-lg p-1.5 space-y-1">
+                    {lorebooks.length === 0 ? (
+                      <div className="text-xs text-zinc-500 px-2 py-2 text-center">暂无世界书</div>
+                    ) : (
+                      lorebooks.map((lb) => {
+                        const isGlobal = lb.enabledGlobal;
+                        const isChar = charBoundSet.has(lb.id);
+                        const isPersona = personaBoundSet.has(lb.id);
+                        const isLocked = isGlobal || isChar || isPersona;
+                        const checked = isLocked || chat.activeLorebookIds.includes(lb.id);
+                        return (
+                          <label
+                            key={lb.id}
+                            className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-zinc-800 cursor-pointer text-xs text-zinc-200"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={isLocked}
+                              onChange={() => toggleChatLorebook(lb.id)}
+                              className="accent-violet-500"
+                            />
+                            <span className="truncate flex-1">{lb.name}</span>
+                            {isGlobal && <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">全局</span>}
+                            {isChar && <span className="text-[10px] px-1 rounded bg-indigo-500/20 text-indigo-300">角色</span>}
+                            {isPersona && <span className="text-[10px] px-1 rounded bg-sky-500/20 text-sky-300">人设</span>}
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800">
+                <button
+                  onClick={() => setShowRawText((v) => !v)}
+                  className="flex items-center justify-center gap-1 text-xs bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-lg py-2 text-zinc-300"
+                >
+                  {showRawText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showRawText ? '当前：原文' : '当前：渲染'}
+                </button>
+                <button
+                  onClick={() => {
+                    setShowChatConfig(false);
+                    handleInspect(false);
+                  }}
+                  className="flex items-center justify-center gap-1 text-xs bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-lg py-2 text-zinc-300"
+                >
+                  <Layers className="w-3.5 h-3.5 text-indigo-400" />
+                  提示词透视
+                </button>
+                <label className="flex items-center justify-center gap-1 text-xs bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-lg py-2 text-zinc-300 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  导入 .jsonl
+                  <input
+                    type="file"
+                    accept=".jsonl"
+                    className="hidden"
+                    onChange={(e) => handleImportJsonl(e.target.files?.[0])}
+                  />
+                </label>
+                <a
+                  href={`/api/chats/${chat.id}/export-jsonl`}
+                  className="flex items-center justify-center gap-1 text-xs bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-lg py-2 text-zinc-300"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  导出 .jsonl
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showInspector && (
         <PromptInspector
           data={inspectorData}
@@ -1570,7 +1727,7 @@ export const ChatView: React.FC<Props> = ({
           style={isMobileLayout ? undefined : { width: `${rightPanelWidth}px` }}
           className={
             isMobileLayout
-              ? 'fixed inset-0 z-50 bg-zinc-950 flex flex-col h-[100dvh] w-screen'
+              ? 'fixed inset-0 z-[99999] bg-zinc-950 flex flex-col h-[100dvh] w-screen'
               : 'relative shrink-0 h-full border-l border-zinc-800 flex'
           }
         >

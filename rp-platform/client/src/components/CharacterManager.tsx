@@ -249,7 +249,7 @@ export const CharacterManager: React.FC<Props> = ({ characters, lorebooks, onRef
   return (
     <div className="h-full flex flex-col lg:flex-row bg-zinc-950">
       {/* Left list */}
-      <div className="w-full lg:w-96 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 flex flex-col gap-3 overflow-y-auto">
+      <div className="w-full lg:w-96 max-h-[38dvh] lg:max-h-none shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 flex flex-col gap-3 overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-zinc-100">
             角色卡库 ({filteredCharacters.length}/{characters.length})
@@ -517,7 +517,7 @@ export const CharacterManager: React.FC<Props> = ({ characters, lorebooks, onRef
       </div>
 
       {/* Right editor */}
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
         {!selected ? (
           <div className="h-full flex items-center justify-center text-sm text-zinc-500">
             在左侧选择或导入一张 SillyTavern 角色卡
@@ -559,7 +559,7 @@ export const CharacterManager: React.FC<Props> = ({ characters, lorebooks, onRef
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => onStartChat(selected.id)}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
