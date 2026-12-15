@@ -194,6 +194,8 @@ export interface UiThemeProfile {
   bgOpacity: number;
   bgBlur: number;
   customCss: string;
+  desktopCustomCss?: string;
+  mobileCustomCss?: string;
   characterBgMap?: Record<string, string>;
 }
 

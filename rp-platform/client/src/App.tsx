@@ -171,8 +171,12 @@ export default function App() {
   const activeCharacter = activeChat ? characters.find((c) => c.id === activeChat.characterId) || null : null;
 
   useEffect(() => {
-    applyUiThemeToDocument(resolveActiveTheme(themeConfig), nav === 'chat' ? activeCharacter?.id : null);
-  }, [themeConfig, activeCharacter?.id, nav]);
+    applyUiThemeToDocument(
+      resolveActiveTheme(themeConfig),
+      nav === 'chat' ? activeCharacter?.id : null,
+      isMobileLayout
+    );
+  }, [themeConfig, activeCharacter?.id, nav, isMobileLayout]);
 
   const navGroups: Array<{
     group: string;
@@ -541,6 +545,7 @@ export default function App() {
           <ThemeStudio
             themeConfig={themeConfig}
             characters={characters}
+            isMobileLayout={isMobileLayout}
             onThemeConfigChanged={(next) => setThemeConfig(next)}
           />
         )}

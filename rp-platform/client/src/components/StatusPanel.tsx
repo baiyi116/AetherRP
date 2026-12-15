@@ -22,6 +22,7 @@ interface Props {
   lorebooks: Lorebook[];
   characters?: CharacterCard[];
   presets?: Preset[];
+  isMobileLayout?: boolean;
   refreshSignal: number;
   onConfigChanged?: (cfg: Phase2Config) => void;
   onClose: () => void;
@@ -68,6 +69,7 @@ export const StatusPanel: React.FC<Props> = ({
   lorebooks,
   characters = [],
   presets = [],
+  isMobileLayout = false,
   refreshSignal,
   onConfigChanged,
   onClose,
@@ -279,6 +281,7 @@ export const StatusPanel: React.FC<Props> = ({
                         html={activeSnap.rawHtml}
                         data={activeSnap.structuredData}
                         statData={statData}
+                        mobilePannable={isMobileLayout}
                         defaultHeight={420}
                         title={activeSnap.tabName}
                       />

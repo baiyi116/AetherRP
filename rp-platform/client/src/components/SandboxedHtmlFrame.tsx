@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { GripHorizontal, Maximize2, Minimize2 } from 'lucide-react';
+import { GripHorizontal, Maximize2, Minimize2, Hand, MousePointerClick, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import type { ChatMessage } from '../types';
 import { buildTavernBridgeHeadScript, formatMessagesForTavernBridge } from '../utils/tavernBridge';
 
@@ -14,6 +14,7 @@ interface Props {
   currentMessageIndex?: number;
   worldbookMeta?: { primary: string | null; additional: string[]; chatBookName: string | null };
   presetMeta?: { name: string; temperature: number; topP: number; maxTokens: number } | null;
+  mobilePannable?: boolean;
   minHeight?: number;
   defaultHeight?: number;
   title?: string;
@@ -35,14 +36,20 @@ export const SandboxedHtmlFrame: React.FC<Props> = ({
   currentMessageIndex,
   worldbookMeta,
   presetMeta,
+  mobilePannable = false,
   minHeight = 180,
   defaultHeight = 360,
   title = '沙盒界面渲染',
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const panViewportRef = useRef<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(defaultHeight);
   const [manualHeight, setManualHeight] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // Mobile-only pannable/zoomable canvas state for wide desktop status bars (e.g. 820px cards on 390px phone)
+  const [panMode, setPanMode] = useState(false);
+  const [zoom, setZoom] = useState<number>(1);
+  const virtualWidth = 820;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const initialStatRef = useRef(statData);
@@ -159,6 +166,143 @@ ${headShimScript}
   };
 
   const displayHeight = expanded ? Math.max(height, 720) : height;
+
+  const startPanDrag = (clientX: number, clientY: number) => {
+    const vp = panViewportRef.current;
+    if (!vp) return;
+    const startX = clientX;
+    const startY = clientY;
+    const origLeft = vp.scrollLeft;
+    const origTop = vp.scrollTop;
+
+    const onMove = (x: number, y: number) => {
+      vp.scrollLeft = origLeft - (x - startX);
+      vp.scrollTop = origTop - (y - startY);
+    };
+    const onMouseMove = (ev: MouseEvent) => onMove(ev.clientX, ev.clientY);
+    const onTouchMove = (ev: TouchEvent) => {
+      if (ev.touches[0]) onMove(ev.touches[0].clientX, ev.touches[0].clientY);
+    };
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', cleanup);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', cleanup);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', cleanup);
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', cleanup);
+  };
+
+  if (mobilePannable) {
+    const scaledW = Math.round(virtualWidth * zoom);
+    const scaledH = Math.round(Math.max(displayHeight, 560) * zoom);
+    return (
+      <div className="relative rounded-xl border border-zinc-800 bg-zinc-950/90 overflow-hidden flex flex-col">
+        {/* Mobile-only Chart-Style Pan & Zoom Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 bg-zinc-900 border-b border-zinc-800 text-[11px]">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPanMode((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+                panMode
+                  ? 'bg-indigo-600/30 border-indigo-500/60 text-indigo-100 font-medium'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-300'
+              }`}
+              title="切换「拖动宽画布」与「点击内部按钮」"
+            >
+              {panMode ? <Hand className="w-3.5 h-3.5" /> : <MousePointerClick className="w-3.5 h-3.5" />}
+              {panMode ? '拖动画布中' : '点击交互中'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const vw = panViewportRef.current?.clientWidth || window.innerWidth - 32;
+                const fit = Math.max(0.4, Math.min(1, Number((vw / virtualWidth).toFixed(2))));
+                setZoom(fit);
+              }}
+              className="px-2 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
+              title="一键缩放到完整显示宽版状态栏"
+            >
+              适应屏宽
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.15).toFixed(2))))}
+              className="p-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
+              title="缩小"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[10px] font-mono text-zinc-400 w-9 text-center">{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(1.4, Number((z + 0.15).toFixed(2))))}
+              className="p-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
+              title="放大"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                if (panViewportRef.current) {
+                  panViewportRef.current.scrollLeft = 0;
+                  panViewportRef.current.scrollTop = 0;
+                }
+              }}
+              className="p-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
+              title="重置缩放与位置"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* 2D Scrollable & Draggable Viewport */}
+        <div
+          ref={panViewportRef}
+          className="relative w-full overflow-auto"
+          style={{ height: 'min(72dvh, 640px)', WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="relative" style={{ width: `${scaledW}px`, height: `${scaledH}px` }}>
+            <iframe
+              ref={iframeRef}
+              srcDoc={srcDoc}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
+              style={{
+                width: `${virtualWidth}px`,
+                height: `${Math.max(displayHeight, 560)}px`,
+                transform: `scale(${zoom})`,
+                transformOrigin: 'top left',
+              }}
+              className="block bg-transparent"
+              title={title}
+            />
+            {panMode && (
+              <div
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  startPanDrag(e.clientX, e.clientY);
+                }}
+                onTouchStart={(e) => {
+                  if (e.touches[0]) startPanDrag(e.touches[0].clientX, e.touches[0].clientY);
+                }}
+                className="absolute inset-0 z-10 cursor-grab active:cursor-grabbing bg-transparent"
+                title="按住任意方向拖动浏览宽版状态栏"
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative rounded-xl border border-zinc-800 bg-zinc-950/80 overflow-hidden">

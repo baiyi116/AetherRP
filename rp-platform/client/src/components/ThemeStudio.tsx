@@ -18,6 +18,7 @@ import { applyUiThemeToDocument } from '../utils/themeEngine';
 interface Props {
   themeConfig: UiThemeConfig;
   characters: CharacterCard[];
+  isMobileLayout?: boolean;
   onThemeConfigChanged: (next: UiThemeConfig) => void;
 }
 
@@ -28,8 +29,14 @@ const FONT_OPTIONS = [
   { label: '等宽字体（终端/赛博风）', value: '"JetBrains Mono", "Cascadia Code", Consolas, monospace' },
 ];
 
-export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeConfigChanged }) => {
+export const ThemeStudio: React.FC<Props> = ({
+  themeConfig,
+  characters,
+  isMobileLayout = false,
+  onThemeConfigChanged,
+}) => {
   const [tab, setTab] = useState<'theme' | 'css' | 'transport'>('theme');
+  const [cssTarget, setCssTarget] = useState<'desktop' | 'mobile'>(isMobileLayout ? 'mobile' : 'desktop');
   const [draft, setDraft] = useState<UiThemeConfig>(themeConfig);
   const [transportCfg, setTransportCfg] = useState<TransportPipelineConfig | null>(null);
   const [saving, setSaving] = useState(false);
@@ -41,17 +48,21 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
   }, [themeConfig]);
 
   useEffect(() => {
+    setCssTarget(isMobileLayout ? 'mobile' : 'desktop');
+  }, [isMobileLayout]);
+
+  useEffect(() => {
     api.getTransportConfig().then(setTransportCfg).catch(() => {});
   }, []);
 
   const activeTheme = draft.themes.find((t) => t.id === draft.activeThemeId) || draft.themes[0];
 
-  // Live preview whenever activeTheme changes
+  // Live preview whenever activeTheme or layout orientation changes
   useEffect(() => {
     if (activeTheme) {
-      applyUiThemeToDocument(activeTheme, selectedCharForBg || null);
+      applyUiThemeToDocument(activeTheme, selectedCharForBg || null, isMobileLayout);
     }
-  }, [activeTheme, selectedCharForBg]);
+  }, [activeTheme, selectedCharForBg, isMobileLayout]);
 
   const patchActiveTheme = (patch: Partial<UiThemeProfile>) => {
     if (!activeTheme) return;
@@ -139,23 +150,53 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as Partial<UiThemeProfile>;
+        const rawText = String(reader.result || '');
+        const targetOrientation: 'desktop' | 'mobile' = isMobileLayout ? 'mobile' : 'desktop';
+        const targetLabel = targetOrientation === 'mobile' ? '竖版（移动端）' : '横版（桌面端）';
+
+        // Direct .css file import -> binds strictly to current orientation (desktop vs mobile)
+        if (/\.css$/i.test(file.name)) {
+          if (targetOrientation === 'mobile') {
+            patchActiveTheme({ mobileCustomCss: rawText });
+          } else {
+            patchActiveTheme({ desktopCustomCss: rawText, customCss: rawText });
+          }
+          setCssTarget(targetOrientation);
+          setNotice(`已导入 CSS 并绑定到【${targetLabel}】，点击右上角保存即可持久化`);
+          return;
+        }
+
+        const parsed = JSON.parse(rawText) as Partial<UiThemeProfile>;
         if (!parsed || typeof parsed !== 'object') throw new Error('无效 JSON');
         const newId = `imported-${Date.now()}`;
+        const importedCss = parsed.customCss || '';
         const merged: UiThemeProfile = {
           ...(activeTheme || draft.themes[0]),
           ...parsed,
           id: newId,
           name: parsed.name || file.name.replace(/\.json$/i, ''),
           isBuiltin: false,
+          desktopCustomCss:
+            parsed.desktopCustomCss !== undefined
+              ? parsed.desktopCustomCss
+              : targetOrientation === 'desktop'
+              ? importedCss
+              : activeTheme?.desktopCustomCss ?? activeTheme?.customCss ?? '',
+          mobileCustomCss:
+            parsed.mobileCustomCss !== undefined
+              ? parsed.mobileCustomCss
+              : targetOrientation === 'mobile'
+              ? importedCss
+              : activeTheme?.mobileCustomCss ?? '',
         };
         setDraft((prev) => ({
           activeThemeId: newId,
           themes: [...prev.themes, merged],
         }));
-        setNotice(`已导入主题「${merged.name}」，点击右上角保存即可持久化`);
+        setCssTarget(targetOrientation);
+        setNotice(`已导入主题「${merged.name}」（CSS 已绑定至${targetLabel}），点击右上角保存即可持久化`);
       } catch (e: any) {
-        setNotice(`主题包解析失败: ${e.message}`);
+        setNotice(`导入失败: ${e.message}`);
       }
     };
     reader.readAsText(file);
@@ -553,8 +594,32 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
         {tab === 'css' && (
           <div className="max-w-4xl mx-auto space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-zinc-400">
-                当前编辑主题：<span className="text-zinc-100 font-medium">{activeTheme.name}</span>（输入后实时生效）
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-zinc-900 border border-zinc-800 p-0.5">
+                  <button
+                    onClick={() => setCssTarget('desktop')}
+                    className={`px-3 py-1 rounded-md text-xs transition ${
+                      cssTarget === 'desktop'
+                        ? 'bg-indigo-600 text-white font-medium'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    🖥️ 横版（桌面端）CSS
+                  </button>
+                  <button
+                    onClick={() => setCssTarget('mobile')}
+                    className={`px-3 py-1 rounded-md text-xs transition ${
+                      cssTarget === 'mobile'
+                        ? 'bg-fuchsia-600 text-white font-medium'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    📱 竖版（移动端）CSS
+                  </button>
+                </div>
+                <span className="text-[11px] text-zinc-500">
+                  当前屏幕：{isMobileLayout ? '📱 竖版（导入将自动绑定竖版）' : '🖥️ 横版（导入将自动绑定横版）'}
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -564,10 +629,10 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
                   <Download className="w-3.5 h-3.5" /> 导出主题包 (.json)
                 </button>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> 导入主题包
+                  <Upload className="w-3.5 h-3.5" /> 导入 .css / 主题包
                   <input
                     type="file"
-                    accept=".json"
+                    accept=".json,.css"
                     className="hidden"
                     onChange={(e) => e.target.files?.[0] && handleImportTheme(e.target.files[0])}
                   />
@@ -576,7 +641,7 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
             </div>
 
             <div className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800 text-[11px] text-zinc-400 flex flex-wrap gap-x-4 gap-y-1 font-mono">
-              <span>常用选择器：</span>
+              <span>常用选择器（横/竖版 CSS 互相隔离生效）：</span>
               <span className="text-indigo-300">.aether-chat-area</span>
               <span className="text-indigo-300">.aether-chat-stream</span>
               <span className="text-indigo-300">.aether-msg-ai</span>
@@ -585,10 +650,22 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
             </div>
 
             <textarea
-              value={activeTheme.customCss}
-              onChange={(e) => patchActiveTheme({ customCss: e.target.value })}
+              value={
+                cssTarget === 'mobile'
+                  ? activeTheme.mobileCustomCss ?? ''
+                  : activeTheme.desktopCustomCss ?? activeTheme.customCss ?? ''
+              }
+              onChange={(e) =>
+                cssTarget === 'mobile'
+                  ? patchActiveTheme({ mobileCustomCss: e.target.value })
+                  : patchActiveTheme({ desktopCustomCss: e.target.value, customCss: e.target.value })
+              }
               rows={16}
-              placeholder={`/* 在此输入任意自定义 CSS，实时生效 */\n.aether-msg-ai {\n  border-radius: 16px;\n  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);\n}`}
+              placeholder={
+                cssTarget === 'mobile'
+                  ? `/* 仅在竖版（移动端）生效的自定义 CSS */\n.aether-msg-ai {\n  padding: 12px 14px;\n}`
+                  : `/* 仅在横版（桌面端）生效的自定义 CSS */\n.aether-msg-ai {\n  border-radius: 16px;\n  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);\n}`
+              }
               className="w-full p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-indigo-500 leading-relaxed"
             />
           </div>

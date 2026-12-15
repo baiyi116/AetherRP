@@ -1617,6 +1617,7 @@ export const ChatView: React.FC<Props> = ({
                 lorebooks={lorebooks}
                 characters={characters}
                 presets={presets}
+                isMobileLayout={isMobileLayout}
                 refreshSignal={panelRefreshSignal}
                 onConfigChanged={(p2) => {
                   setStripStatusInChat(Boolean(p2.status?.enabled && p2.status?.stripFromMainChat));

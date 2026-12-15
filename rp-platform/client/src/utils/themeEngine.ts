@@ -35,10 +35,14 @@ export function resolveActiveTheme(cfg?: UiThemeConfig | null): UiThemeProfile |
 }
 
 /**
- * Apply the active UI theme & user custom CSS live to the document.
- * Optionally resolves a per-character wallpaper override when inside a chat.
+ * Apply the active UI theme & orientation-specific user custom CSS live to the document.
+ * Desktop (landscape) and Mobile (portrait) custom CSS are completely independent.
  */
-export function applyUiThemeToDocument(theme: UiThemeProfile | null, activeCharacterId?: string | null): void {
+export function applyUiThemeToDocument(
+  theme: UiThemeProfile | null,
+  activeCharacterId?: string | null,
+  isMobileLayout = false
+): void {
   if (typeof document === 'undefined' || !theme) return;
 
   const root = document.documentElement;
@@ -103,8 +107,12 @@ export function applyUiThemeToDocument(theme: UiThemeProfile | null, activeChara
   background-color: var(--rp-chat-bg) !important;
 }`;
 
+  const orientationCss = isMobileLayout
+    ? theme.mobileCustomCss ?? ''
+    : theme.desktopCustomCss ?? theme.customCss ?? '';
+
   const css = `
-/* AetherRP Managed Theme Styles */
+/* AetherRP Managed Theme Styles (${isMobileLayout ? 'mobile' : 'desktop'}) */
 ${bgCss}
 .aether-chat-stream {
   max-width: var(--rp-chat-max-w) !important;
@@ -125,8 +133,8 @@ ${bgCss}
 }
 ${novelLayoutCss}
 
-/* User Custom CSS */
-${theme.customCss || ''}
+/* User Custom CSS (${isMobileLayout ? 'Mobile / Portrait' : 'Desktop / Landscape'}) */
+${orientationCss}
 `;
 
   let styleEl = document.getElementById(STYLE_TAG_ID) as HTMLStyleElement | null;
