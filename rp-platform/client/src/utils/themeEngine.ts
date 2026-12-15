@@ -1,6 +1,33 @@
+import { useEffect, useState } from 'react';
 import type { UiThemeConfig, UiThemeProfile } from '../types';
 
 const STYLE_TAG_ID = 'aether-live-theme-style';
+
+/**
+ * Reactive hook resolving whether the UI should render in Mobile Layout:
+ * - 'mobile': always mobile overlay drawer + full-screen sheets
+ * - 'desktop': always desktop 3-column layout
+ * - 'auto' (default): mobile when viewport width < 768px
+ */
+export function useIsMobileLayout(mode: 'auto' | 'desktop' | 'mobile' = 'auto'): boolean {
+  const [narrowViewport, setNarrowViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < 768;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => setNarrowViewport(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  if (mode === 'mobile') return true;
+  if (mode === 'desktop') return false;
+  return narrowViewport;
+}
 
 export function resolveActiveTheme(cfg?: UiThemeConfig | null): UiThemeProfile | null {
   if (!cfg || !Array.isArray(cfg.themes) || cfg.themes.length === 0) return null;

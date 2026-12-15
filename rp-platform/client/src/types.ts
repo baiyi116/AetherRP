@@ -199,6 +199,7 @@ export interface UiThemeProfile {
 
 export interface UiThemeConfig {
   activeThemeId: string;
+  deviceLayoutMode?: 'auto' | 'desktop' | 'mobile';
   themes: UiThemeProfile[];
 }
 

@@ -45,11 +45,13 @@ export interface UiThemeProfile {
 
 export interface UiThemeConfig {
   activeThemeId: string;
+  deviceLayoutMode?: 'auto' | 'desktop' | 'mobile';
   themes: UiThemeProfile[];
 }
 
 const DEFAULT_UI_THEME_CONFIG: UiThemeConfig = {
   activeThemeId: 'builtin-midnight',
+  deviceLayoutMode: 'auto',
   themes: [
     {
       id: 'builtin-midnight',

@@ -71,6 +71,7 @@ interface Props {
   scriptsMuted?: boolean;
   onToggleScriptsMuted?: (muted: boolean) => void;
   plugins?: PluginItem[];
+  isMobileLayout?: boolean;
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   onPluginStorageSynced?: (pluginId: string, storageData: Record<string, any>) => void;
@@ -185,6 +186,7 @@ export const ChatView: React.FC<Props> = ({
   scriptsMuted = false,
   onToggleScriptsMuted,
   plugins = [],
+  isMobileLayout = false,
   sidebarCollapsed = false,
   onToggleSidebar,
   onPluginStorageSynced,
@@ -876,7 +878,7 @@ export const ChatView: React.FC<Props> = ({
               </button>
 
               {showChatConfig && (
-                <div className="absolute right-0 mt-1.5 w-80 bg-zinc-900/95 backdrop-blur border border-zinc-700 rounded-xl shadow-2xl p-3 z-40 space-y-3">
+                <div className="absolute right-0 mt-1.5 w-[min(86vw,320px)] bg-zinc-900/95 backdrop-blur border border-zinc-700 rounded-xl shadow-2xl p-3 z-40 space-y-3">
                   <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                     <span className="text-xs font-semibold text-zinc-200">本对话配置</span>
                     <button onClick={() => setShowChatConfig(false)} className="text-zinc-400 hover:text-white">
@@ -1182,7 +1184,9 @@ export const ChatView: React.FC<Props> = ({
           const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
           setShowScrollBottom(dist > 260);
         }}
-        className="relative flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-5"
+        className={`relative flex-1 overflow-y-auto overflow-x-hidden ${
+          isMobileLayout ? 'px-2.5 py-4 space-y-3.5' : 'px-4 sm:px-8 py-6 space-y-5'
+        }`}
       >
         {messages.map((msg, msgIndex) => {
           const isUser = msg.role === 'user';
@@ -1563,16 +1567,42 @@ export const ChatView: React.FC<Props> = ({
 
       {rightPanel !== 'none' && (
         <div
-          style={{ width: `${rightPanelWidth}px` }}
-          className="relative shrink-0 h-full border-l border-zinc-800 flex"
+          style={isMobileLayout ? undefined : { width: `${rightPanelWidth}px` }}
+          className={
+            isMobileLayout
+              ? 'fixed inset-0 z-50 bg-zinc-950 flex flex-col h-[100dvh] w-screen'
+              : 'relative shrink-0 h-full border-l border-zinc-800 flex'
+          }
         >
-          {/* Draggable left resize handle */}
-          <div
-            onMouseDown={startDrawerResize}
-            className="w-1.5 -ml-0.5 cursor-ew-resize hover:bg-indigo-500/60 active:bg-indigo-500 transition-colors shrink-0 z-20"
-            title="左右拖拽调整面板宽度（320px ~ 960px）"
-          />
-          <div className="flex-1 min-w-0 h-full">
+          {isMobileLayout && (
+            <div className="shrink-0 flex items-center justify-between px-3 py-2.5 bg-zinc-900 border-b border-zinc-800">
+              <button
+                onClick={() => setRightPanel('none')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-zinc-100"
+              >
+                <ChevronLeft className="w-4 h-4" /> 返回对话
+              </button>
+              <span className="text-xs font-semibold text-zinc-300">
+                {rightPanel === 'status'
+                  ? '状态中心'
+                  : rightPanel === 'director'
+                  ? '导演台'
+                  : rightPanel === 'memory'
+                  ? '记忆库'
+                  : '扩展面板'}
+              </span>
+              <span className="w-16" />
+            </div>
+          )}
+          {/* Draggable left resize handle (desktop only) */}
+          {!isMobileLayout && (
+            <div
+              onMouseDown={startDrawerResize}
+              className="w-1.5 -ml-0.5 cursor-ew-resize hover:bg-indigo-500/60 active:bg-indigo-500 transition-colors shrink-0 z-20"
+              title="左右拖拽调整面板宽度（320px ~ 960px）"
+            />
+          )}
+          <div className="flex-1 min-w-0 min-h-0 h-full overflow-hidden">
             {rightPanel === 'memory' && (
               <MemoryPanel
                 chatId={chat.id}

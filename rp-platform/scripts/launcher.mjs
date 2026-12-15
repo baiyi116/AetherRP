@@ -64,12 +64,22 @@ child.on('exit', (code) => {
 });
 
 function openBrowser(targetUrl) {
-  if (process.platform === 'win32') {
-    spawn('cmd', ['/c', 'start', '', targetUrl], { detached: true, stdio: 'ignore' }).unref();
-  } else if (process.platform === 'darwin') {
-    spawn('open', [targetUrl], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    spawn('xdg-open', [targetUrl], { detached: true, stdio: 'ignore' }).unref();
+  try {
+    if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', targetUrl], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      spawn('open', [targetUrl], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'android' || process.env.TERMUX_VERSION) {
+      const p = spawn('termux-open-url', [targetUrl], { detached: true, stdio: 'ignore' });
+      p.on('error', () => {});
+      p.unref();
+    } else {
+      const p = spawn('xdg-open', [targetUrl], { detached: true, stdio: 'ignore' });
+      p.on('error', () => {});
+      p.unref();
+    }
+  } catch {
+    // ignore if no browser opener is available (e.g. headless Termux)
   }
 }
 

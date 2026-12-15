@@ -46,7 +46,7 @@ import { PluginsManager } from './components/PluginsManager';
 import { AgentPanel } from './components/AgentPanel';
 import { LogsPanel } from './components/LogsPanel';
 import { ThemeStudio } from './components/ThemeStudio';
-import { applyUiThemeToDocument, resolveActiveTheme } from './utils/themeEngine';
+import { applyUiThemeToDocument, resolveActiveTheme, useIsMobileLayout } from './utils/themeEngine';
 
 type NavTab = 'chat' | 'agent' | 'characters' | 'lorebooks' | 'presets' | 'theme' | 'scripts' | 'plugins' | 'logs' | 'settings';
 
@@ -69,6 +69,8 @@ export default function App() {
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renameChatDraft, setRenameChatDraft] = useState('');
   const [themeConfig, setThemeConfig] = useState<UiThemeConfig | null>(null);
+  const isMobileLayout = useIsMobileLayout(themeConfig?.deviceLayoutMode || 'auto');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('aetherrp_sidebar_collapsed') === '1';
@@ -132,6 +134,7 @@ export default function App() {
     setActiveChat(data.chat);
     setMessages(data.messages);
     setNav('chat');
+    setMobileDrawerOpen(false);
   };
 
   const handleStartChat = async (characterId: string, greetingIndex = 0) => {
@@ -140,6 +143,7 @@ export default function App() {
     setActiveChat(res.chat);
     setMessages(res.messages);
     setNav('chat');
+    setMobileDrawerOpen(false);
   };
 
   const handleDeleteChat = async (chatId: string, title?: string) => {
@@ -209,11 +213,29 @@ export default function App() {
     },
   ];
 
+  const showSidebar = isMobileLayout ? mobileDrawerOpen : !sidebarCollapsed;
+  const activeNavLabel =
+    navGroups.flatMap((g) => g.items).find((i) => i.id === nav)?.label || 'AetherRP';
+
   return (
-    <div className="h-screen w-screen flex bg-zinc-950 text-zinc-100 overflow-hidden">
-      {/* Left Navigation + Chats Sidebar (Collapsible) */}
-      {!sidebarCollapsed && (
-        <aside className="w-64 shrink-0 border-r border-zinc-800/80 bg-zinc-900/60 flex flex-col">
+    <div className="h-[100dvh] w-screen flex bg-zinc-950 text-zinc-100 overflow-hidden">
+      {/* Mobile Drawer Backdrop */}
+      {isMobileLayout && mobileDrawerOpen && (
+        <div
+          onClick={() => setMobileDrawerOpen(false)}
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px]"
+        />
+      )}
+
+      {/* Left Navigation + Chats Sidebar (Desktop collapsible / Mobile slide-over drawer) */}
+      {showSidebar && (
+        <aside
+          className={
+            isMobileLayout
+              ? 'fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-zinc-800 bg-zinc-900 shadow-2xl flex flex-col'
+              : 'w-64 shrink-0 border-r border-zinc-800/80 bg-zinc-900/60 flex flex-col'
+          }
+        >
           <div className="px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shrink-0">
@@ -225,11 +247,11 @@ export default function App() {
               </div>
             </div>
             <button
-              onClick={toggleSidebar}
+              onClick={() => (isMobileLayout ? setMobileDrawerOpen(false) : toggleSidebar())}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
-              title="收起左侧边栏（扩大阅读空间）"
+              title={isMobileLayout ? '关闭导航抽屉' : '收起左侧边栏（扩大阅读空间）'}
             >
-              <PanelLeftClose className="w-4 h-4" />
+              {isMobileLayout ? <X className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </button>
           </div>
 
@@ -246,8 +268,11 @@ export default function App() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setNav(item.id)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                      onClick={() => {
+                        setNav(item.id);
+                        if (isMobileLayout) setMobileDrawerOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium transition-colors ${
                         active ? 'bg-indigo-600 text-white' : 'text-zinc-300 hover:bg-zinc-800/80'
                       }`}
                     >
@@ -383,8 +408,20 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 h-full relative">
-        {sidebarCollapsed && nav !== 'chat' && (
+      <main className="flex-1 min-w-0 h-full relative flex flex-col overflow-hidden">
+        {isMobileLayout && !(nav === 'chat' && activeChat && activeCharacter) && (
+          <div className="shrink-0 flex items-center gap-2.5 px-3 py-2.5 border-b border-zinc-800/80 bg-zinc-900/80 backdrop-blur">
+            <button
+              onClick={() => setMobileDrawerOpen(true)}
+              className="p-2 rounded-xl bg-zinc-800 hover:bg-indigo-600 text-zinc-100 transition"
+              title="打开导航菜单"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+            <span className="text-sm font-semibold text-zinc-100 truncate">{activeNavLabel}</span>
+          </div>
+        )}
+        {!isMobileLayout && sidebarCollapsed && nav !== 'chat' && (
           <button
             onClick={toggleSidebar}
             className="fixed top-3 left-3 z-40 p-2 rounded-xl bg-zinc-900/90 hover:bg-indigo-600 border border-zinc-700 text-zinc-200 hover:text-white shadow-lg transition"
@@ -393,6 +430,7 @@ export default function App() {
             <PanelLeftOpen className="w-4 h-4" />
           </button>
         )}
+        <div className="flex-1 min-h-0 min-w-0">
         {nav === 'chat' && activeChat && activeCharacter && (
           <ChatView
             chat={activeChat}
@@ -404,8 +442,9 @@ export default function App() {
             lorebooks={lorebooks}
             regexRules={regexRules}
             quickReplies={quickReplies}
-            sidebarCollapsed={sidebarCollapsed}
-            onToggleSidebar={toggleSidebar}
+            isMobileLayout={isMobileLayout}
+            sidebarCollapsed={isMobileLayout ? true : sidebarCollapsed}
+            onToggleSidebar={isMobileLayout ? () => setMobileDrawerOpen(true) : toggleSidebar}
             onQuickRepliesChange={setQuickReplies}
             onMessagesChange={setMessages}
             onChatUpdated={(u) => {
@@ -520,6 +559,7 @@ export default function App() {
             onRefreshAll={loadAll}
           />
         )}
+        </div>
       </main>
     </div>
   );

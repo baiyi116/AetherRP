@@ -233,9 +233,46 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {tab === 'theme' && (
-          <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="max-w-5xl mx-auto space-y-5">
+            {/* Device Layout Mode Switcher (Auto / Desktop / Mobile) */}
+            <div className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-zinc-100">📱 设备界面布局模式</div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">
+                  自动响应会在手机竖屏（&lt;768px）切换为侧滑导航抽屉 + 状态栏/导演台全屏弹窗；也可手动锁定桌面端或移动端样式。
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {([
+                  { id: 'auto', label: '🔄 自动响应' },
+                  { id: 'desktop', label: '🖥️ 桌面端' },
+                  { id: 'mobile', label: '📱 移动端' },
+                ] as const).map((m) => {
+                  const active = (draft.deviceLayoutMode || 'auto') === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => {
+                        const nextCfg: UiThemeConfig = { ...draft, deviceLayoutMode: m.id };
+                        setDraft(nextCfg);
+                        onThemeConfigChanged(nextCfg);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs border transition ${
+                        active
+                          ? 'bg-indigo-600/30 border-indigo-500/60 text-indigo-100 font-medium'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Theme Picker */}
             <div className="lg:col-span-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -508,6 +545,7 @@ export const ThemeStudio: React.FC<Props> = ({ themeConfig, characters, onThemeC
                   </div>
                 )}
               </div>
+            </div>
             </div>
           </div>
         )}
