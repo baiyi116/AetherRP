@@ -1,0 +1,30 @@
+# User data, database (contains API keys, chats, imported cards/presets)
+rp-platform/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Dependencies & build outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Environment & logs
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# Loose third-party presets / character cards in workspace root
+/*.json
+/*.png
+/*.jsonl
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

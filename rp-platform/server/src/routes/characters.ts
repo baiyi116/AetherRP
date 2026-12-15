@@ -1,0 +1,380 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router } from 'express';
+import multer from 'multer';
+import { v4 as uuidv4 } from 'uuid';
+import { AVATARS_DIR, db, getPhase2Config } from '../db/database.js';
+import { extractJsonFromPng, normalizeCharacterCardJson } from '../services/pngCardParser.js';
+import { buildSillyTavernV2Png } from '../services/pngCardExporter.js';
+import { parseSillyTavernRegex } from '../services/regexEngine.js';
+import { syncEmbeddedScriptsForCharacter } from '../services/scriptEngine.js';
+import type { CharacterCard } from '../types/models.js';
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+export const charactersRouter = Router();
+
+export function mapCharacterRow(row: any): CharacterCard {
+  const parsedIds: string[] = JSON.parse(row.linked_lorebook_ids || '[]');
+  const mergedIds = Array.from(
+    new Set([...(row.linked_lorebook_id ? [row.linked_lorebook_id] : []), ...parsedIds])
+  );
+  return {
+    id: row.id,
+    name: row.name,
+    avatarPath: row.avatar_path,
+    description: row.description,
+    personality: row.personality,
+    scenario: row.scenario,
+    firstMes: row.first_mes,
+    alternateGreetings: JSON.parse(row.alternate_greetings || '[]'),
+    mesExample: row.mes_example,
+    systemPrompt: row.system_prompt,
+    postHistoryInstructions: row.post_history_instructions,
+    creatorNotes: row.creator_notes,
+    tags: JSON.parse(row.tags || '[]'),
+    antiSlopWhitelist: JSON.parse(row.anti_slop_whitelist || '[]'),
+    specVersion: row.spec_version,
+    rawCardJson: row.raw_card_json,
+    linkedLorebookId: row.linked_lorebook_id,
+    linkedLorebookIds: mergedIds,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+charactersRouter.get('/', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM characters ORDER BY updated_at DESC').all();
+  res.json(rows.map(mapCharacterRow));
+});
+
+charactersRouter.get('/:id', (req, res) => {
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
+  if (!row) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  res.json(mapCharacterRow(row));
+});
+
+/**
+ * Auto-extract embedded `extensions.regex_scripts` from a SillyTavern character card JSON
+ * and bind them to this character (scope = 'character').
+ */
+export function syncEmbeddedCardRegexes(characterId: string, rawCardJson: string | null): number {
+  if (!rawCardJson) return 0;
+  try {
+    const raw = JSON.parse(rawCardJson);
+    const data = raw.data && typeof raw.data === 'object' ? raw.data : raw;
+    const ext = data.extensions || raw.extensions || {};
+    if (!Array.isArray(ext.regex_scripts) || ext.regex_scripts.length === 0) return 0;
+
+    const parsedList = parseSillyTavernRegex(ext.regex_scripts);
+    const now = new Date().toISOString();
+    // Replace previous auto-bound regexes for this character to avoid duplicates
+    db.prepare("DELETE FROM regex_rules WHERE scope = 'character' AND target_id = ?").run(characterId);
+
+    for (const r of parsedList) {
+      db.prepare(
+        "INSERT INTO regex_rules (id, name, find_regex, replace_string, enabled, placement, markdown_only, prompt_only, scope, target_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'character', ?, ?)"
+      ).run(
+        uuidv4(),
+        r.name,
+        r.findRegex,
+        r.replaceString,
+        r.enabled ? 1 : 0,
+        JSON.stringify(r.placement),
+        r.markdownOnly ? 1 : 0,
+        r.promptOnly ? 1 : 0,
+        characterId,
+        now
+      );
+    }
+    return parsedList.length;
+  } catch {
+    return 0;
+  }
+}
+
+charactersRouter.post('/import', upload.single('file'), (req, res) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: '请上传 PNG 或 JSON 格式的角色卡文件' });
+      return;
+    }
+
+    const originalName = req.file.originalname.toLowerCase();
+    let rawJson: Record<string, any>;
+    let avatarPath: string | null = null;
+    const id = uuidv4();
+
+    if (originalName.endsWith('.png') || req.file.mimetype === 'image/png') {
+      rawJson = extractJsonFromPng(req.file.buffer);
+      const avatarFilename = `${id}.png`;
+      fs.writeFileSync(path.join(AVATARS_DIR, avatarFilename), req.file.buffer);
+      avatarPath = `/avatars/${avatarFilename}`;
+    } else {
+      rawJson = JSON.parse(req.file.buffer.toString('utf8'));
+    }
+
+    const parsed = normalizeCharacterCardJson(rawJson);
+    const now = new Date().toISOString();
+    let linkedLorebookId: string | null = null;
+
+    if (parsed.embeddedLorebook && parsed.embeddedLorebook.entries.length > 0) {
+      linkedLorebookId = uuidv4();
+      db.prepare(
+        'INSERT INTO lorebooks (id, name, description, enabled_global, entries, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)'
+      ).run(
+        linkedLorebookId,
+        parsed.embeddedLorebook.name,
+        parsed.embeddedLorebook.description,
+        JSON.stringify(parsed.embeddedLorebook.entries),
+        now,
+        now
+      );
+    }
+
+    db.prepare(
+      `INSERT INTO characters (
+        id, name, avatar_path, description, personality, scenario, first_mes,
+        alternate_greetings, mes_example, system_prompt, post_history_instructions,
+        creator_notes, tags, spec_version, raw_card_json, linked_lorebook_id, linked_lorebook_ids, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      parsed.name,
+      avatarPath,
+      parsed.description,
+      parsed.personality,
+      parsed.scenario,
+      parsed.firstMes,
+      JSON.stringify(parsed.alternateGreetings),
+      parsed.mesExample,
+      parsed.systemPrompt,
+      parsed.postHistoryInstructions,
+      parsed.creatorNotes,
+      JSON.stringify(parsed.tags),
+      parsed.specVersion,
+      parsed.rawCardJson,
+      linkedLorebookId,
+      JSON.stringify(linkedLorebookId ? [linkedLorebookId] : []),
+      now,
+      now
+    );
+
+    // Auto-extract embedded card regex_scripts bound to this character
+    syncEmbeddedCardRegexes(id, parsed.rawCardJson);
+    if (getPhase2Config().scripts?.autoExtractOnImport !== false) {
+      syncEmbeddedScriptsForCharacter(id, parsed.rawCardJson);
+    }
+
+    const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(id);
+    res.status(201).json(mapCharacterRow(row));
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || '角色卡导入失败' });
+  }
+});
+
+charactersRouter.post('/', (req, res) => {
+  const id = uuidv4();
+  const now = new Date().toISOString();
+  const b = req.body || {};
+  const linkedIds: string[] = Array.isArray(b.linkedLorebookIds)
+    ? b.linkedLorebookIds
+    : b.linkedLorebookId
+    ? [b.linkedLorebookId]
+    : [];
+  db.prepare(
+    `INSERT INTO characters (
+      id, name, avatar_path, description, personality, scenario, first_mes,
+      alternate_greetings, mes_example, system_prompt, post_history_instructions,
+      creator_notes, tags, anti_slop_whitelist, spec_version, raw_card_json, linked_lorebook_id, linked_lorebook_ids, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'v2', NULL, ?, ?, ?, ?)`
+  ).run(
+    id,
+    b.name || '新角色',
+    b.avatarPath || null,
+    b.description || '',
+    b.personality || '',
+    b.scenario || '',
+    b.firstMes || '',
+    JSON.stringify(b.alternateGreetings || []),
+    b.mesExample || '',
+    b.systemPrompt || '',
+    b.postHistoryInstructions || '',
+    b.creatorNotes || '',
+    JSON.stringify(b.tags || []),
+    JSON.stringify(Array.isArray(b.antiSlopWhitelist) ? b.antiSlopWhitelist : []),
+    linkedIds[0] || null,
+    JSON.stringify(linkedIds),
+    now,
+    now
+  );
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(id);
+  res.status(201).json(mapCharacterRow(row));
+});
+
+charactersRouter.put('/:id', (req, res) => {
+  const existing = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
+  if (!existing) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  const b = req.body || {};
+  const now = new Date().toISOString();
+  const linkedIds: string[] = Array.isArray(b.linkedLorebookIds)
+    ? b.linkedLorebookIds
+    : b.linkedLorebookId !== undefined
+    ? b.linkedLorebookId
+      ? [b.linkedLorebookId]
+      : []
+    : JSON.parse((existing as any).linked_lorebook_ids || '[]');
+  const primaryLinkedId = linkedIds[0] || null;
+
+  db.prepare(
+    `UPDATE characters SET
+      name = ?, description = ?, personality = ?, scenario = ?, first_mes = ?,
+      alternate_greetings = ?, mes_example = ?, system_prompt = ?,
+      post_history_instructions = ?, creator_notes = ?, tags = ?, anti_slop_whitelist = ?,
+      linked_lorebook_id = ?, linked_lorebook_ids = ?, updated_at = ?
+    WHERE id = ?`
+  ).run(
+    b.name ?? (existing as any).name,
+    b.description ?? (existing as any).description,
+    b.personality ?? (existing as any).personality,
+    b.scenario ?? (existing as any).scenario,
+    b.firstMes ?? (existing as any).first_mes,
+    JSON.stringify(b.alternateGreetings ?? JSON.parse((existing as any).alternate_greetings || '[]')),
+    b.mesExample ?? (existing as any).mes_example,
+    b.systemPrompt ?? (existing as any).system_prompt,
+    b.postHistoryInstructions ?? (existing as any).post_history_instructions,
+    b.creatorNotes ?? (existing as any).creator_notes,
+    JSON.stringify(b.tags ?? JSON.parse((existing as any).tags || '[]')),
+    JSON.stringify(b.antiSlopWhitelist ?? JSON.parse((existing as any).anti_slop_whitelist || '[]')),
+    primaryLinkedId,
+    JSON.stringify(linkedIds),
+    now,
+    req.params.id
+  );
+  const updated = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
+  res.json(mapCharacterRow(updated));
+});
+
+charactersRouter.post('/:id/avatar', upload.single('file'), (req, res) => {
+  const existing = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id) as any;
+  if (!existing) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  if (!req.file) {
+    res.status(400).json({ error: '请上传图片文件' });
+    return;
+  }
+  const ext = path.extname(req.file.originalname).toLowerCase() || '.png';
+  const filename = `${req.params.id}_${Date.now()}${ext}`;
+  fs.writeFileSync(path.join(AVATARS_DIR, filename), req.file.buffer);
+  const avatarPath = `/avatars/${filename}`;
+  const now = new Date().toISOString();
+  db.prepare('UPDATE characters SET avatar_path = ?, updated_at = ? WHERE id = ?').run(avatarPath, now, req.params.id);
+  const updated = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
+  res.json(mapCharacterRow(updated));
+});
+
+charactersRouter.post('/:id/duplicate', (req, res) => {
+  const existing = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id) as any;
+  if (!existing) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  const id = uuidv4();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO characters (
+      id, name, avatar_path, description, personality, scenario, first_mes,
+      alternate_greetings, mes_example, system_prompt, post_history_instructions,
+      creator_notes, tags, spec_version, raw_card_json, linked_lorebook_id, linked_lorebook_ids, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    `${existing.name} (副本)`,
+    existing.avatar_path,
+    existing.description,
+    existing.personality,
+    existing.scenario,
+    existing.first_mes,
+    existing.alternate_greetings,
+    existing.mes_example,
+    existing.system_prompt,
+    existing.post_history_instructions,
+    existing.creator_notes,
+    existing.tags,
+    existing.spec_version,
+    existing.raw_card_json,
+    existing.linked_lorebook_id,
+    existing.linked_lorebook_ids || '[]',
+    now,
+    now
+  );
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(id);
+  res.status(201).json(mapCharacterRow(row));
+});
+
+charactersRouter.post('/batch-tags', (req, res) => {
+  const { characterIds, addTags, removeTags } = req.body || {};
+  if (!Array.isArray(characterIds) || characterIds.length === 0) {
+    res.status(400).json({ error: '请先选择至少一张角色卡' });
+    return;
+  }
+  const toAdd = Array.isArray(addTags) ? addTags.map((t: unknown) => String(t).trim()).filter(Boolean) : [];
+  const toRemove = new Set(
+    Array.isArray(removeTags) ? removeTags.map((t: unknown) => String(t).trim()).filter(Boolean) : []
+  );
+  const now = new Date().toISOString();
+
+  let updatedCount = 0;
+  for (const id of characterIds) {
+    const row = db.prepare('SELECT tags FROM characters WHERE id = ?').get(id) as { tags: string } | undefined;
+    if (!row) continue;
+    const current: string[] = JSON.parse(row.tags || '[]');
+    const merged = Array.from(new Set([...current, ...toAdd])).filter((t) => !toRemove.has(t));
+    db.prepare('UPDATE characters SET tags = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(merged), now, id);
+    updatedCount++;
+  }
+  res.json({ ok: true, updatedCount });
+});
+
+// Export standard SillyTavern V2 PNG character card (with chara tEXt chunk)
+charactersRouter.get('/:id/export-png', (req, res) => {
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
+  if (!row) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  const card = mapCharacterRow(row);
+  const pngBuf = buildSillyTavernV2Png(card);
+  const safeName = encodeURIComponent(`${card.name}.png`);
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${safeName}`);
+  res.send(pngBuf);
+});
+
+// Re-extract embedded regex_scripts for already-imported character cards
+charactersRouter.post('/:id/sync-embedded', (req, res) => {
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id) as any;
+  if (!row) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  const importedRegexCount = syncEmbeddedCardRegexes(row.id, row.raw_card_json);
+  const scriptRes = syncEmbeddedScriptsForCharacter(row.id, row.raw_card_json);
+  res.json({ ok: true, importedRegexCount, importedScriptCount: scriptRes.added + scriptRes.updated });
+});
+
+charactersRouter.delete('/:id', (req, res) => {
+  db.prepare("DELETE FROM scripts WHERE scope = 'character' AND target_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM regex_rules WHERE scope = 'character' AND target_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM status_templates WHERE scope = 'character' AND target_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM plugins WHERE scope = 'character' AND target_id = ?").run(req.params.id);
+  db.prepare('DELETE FROM characters WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+});
