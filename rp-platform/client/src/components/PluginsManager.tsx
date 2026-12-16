@@ -18,6 +18,7 @@ interface PluginsManagerProps {
   plugins: PluginItem[];
   characters: CharacterCard[];
   presets: Preset[];
+  isMobileLayout?: boolean;
   onPluginsChanged: () => Promise<void>;
 }
 
@@ -63,9 +64,11 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
   plugins,
   characters,
   presets,
+  isMobileLayout = false,
   onPluginsChanged,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(plugins[0]?.id || null);
+  const [mobilePage, setMobilePage] = useState<'list' | 'detail'>('list');
   const [draft, setDraft] = useState<PluginItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [showSdkDocs, setShowSdkDocs] = useState(false);
@@ -229,17 +232,28 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
       {/* Main Split Pane */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left List */}
-        <div className="w-80 shrink-0 border-r border-zinc-800/80 bg-zinc-900/30 p-3 space-y-2 overflow-y-auto">
+        {(!isMobileLayout || mobilePage === 'list') && (
+        <div
+          className={
+            isMobileLayout
+              ? 'flex-1 w-full bg-zinc-900/30 p-3 space-y-2 overflow-y-auto'
+              : 'w-80 shrink-0 border-r border-zinc-800/80 bg-zinc-900/30 p-3 space-y-2 overflow-y-auto'
+          }
+        >
           {plugins.map((item) => {
             const isSelected = current?.id === item.id;
             return (
               <div
                 key={item.id}
                 onClick={() => {
-                  if (selectedId === item.id) return;
+                  if (selectedId === item.id) {
+                    if (isMobileLayout) setMobilePage('detail');
+                    return;
+                  }
                   if (isDirty && !window.confirm('当前插件存在未保存的修改，确定放弃并切换吗？')) return;
                   setSelectedId(item.id);
                   setDraft(item);
+                  if (isMobileLayout) setMobilePage('detail');
                 }}
                 className={`p-3 rounded-xl border cursor-pointer transition ${
                   isSelected
@@ -293,9 +307,24 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
             );
           })}
         </div>
+        )}
 
         {/* Right Editor */}
-        <div className="flex-1 min-w-0 overflow-y-auto p-6">
+        {(!isMobileLayout || mobilePage === 'detail') && (
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          {isMobileLayout && (
+            <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/90">
+              <button
+                onClick={() => setMobilePage('list')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 text-xs text-zinc-100"
+              >
+                ← 返回插件列表
+              </button>
+              <span className="text-xs font-semibold text-zinc-200 truncate">{current?.name || '插件详情'}</span>
+              <span className="w-12" />
+            </div>
+          )}
+          <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
           {!current ? (
             <div className="h-full flex items-center justify-center text-sm text-zinc-500">
               请在左侧选择一个扩展插件
@@ -503,7 +532,9 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
+        )}
       </div>
     </div>
   );

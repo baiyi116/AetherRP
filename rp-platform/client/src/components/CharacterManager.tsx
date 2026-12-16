@@ -51,6 +51,7 @@ interface Props {
   characters: CharacterCard[];
   chats: ChatSession[];
   lorebooks: Lorebook[];
+  isMobileLayout?: boolean;
   onRefresh: () => void;
   onStartChat: (characterId: string, greetingIndex?: number) => void;
   onOpenChat: (chatId: string) => void;
@@ -72,11 +73,13 @@ export const CharacterManager: React.FC<Props> = ({
   characters,
   chats,
   lorebooks,
+  isMobileLayout = false,
   onRefresh,
   onStartChat,
   onOpenChat,
 }) => {
   const [selected, setSelected] = useState<CharacterCard | null>(characters[0] || null);
+  const [mobilePage, setMobilePage] = useState<'list' | 'detail'>('list');
   const [importing, setImporting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -84,11 +87,15 @@ export const CharacterManager: React.FC<Props> = ({
   const isDirty = Boolean(selected && savedSnapshot && JSON.stringify(selected) !== JSON.stringify(savedSnapshot));
 
   const selectCharacterSafely = (c: CharacterCard) => {
-    if (selected?.id === c.id) return;
+    if (selected?.id === c.id) {
+      if (isMobileLayout) setMobilePage('detail');
+      return;
+    }
     if (isDirty && !window.confirm('当前角色卡存在未保存的修改，确定放弃并切换吗？')) return;
     setSelected(c);
     setPendingConflicts([]);
     setAiSuggestions(null);
+    if (isMobileLayout) setMobilePage('detail');
   };
 
   // View mode (detailed horizontal list vs compact cover grid)
@@ -529,10 +536,20 @@ export const CharacterManager: React.FC<Props> = ({
   const selectedMeta = selected?.cardMeta || {};
   const hasAnyFilter = includedTags.length > 0 || excludedTags.length > 0 || onlyUntagged;
 
+  const showListPane = !isMobileLayout || mobilePage === 'list';
+  const showDetailPane = !isMobileLayout || mobilePage === 'detail';
+
   return (
-    <div className="h-full flex flex-col lg:flex-row bg-zinc-950">
-      {/* Left list */}
-      <div className="w-full lg:w-[390px] max-h-[42dvh] lg:max-h-none shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3.5 flex flex-col gap-2.5 overflow-hidden">
+    <div className="h-full flex flex-col lg:flex-row bg-zinc-950 overflow-hidden">
+      {/* Left list (100% full-screen on mobile list page) */}
+      {showListPane && (
+      <div
+        className={
+          isMobileLayout
+            ? 'flex-1 w-full min-h-0 p-3 flex flex-col gap-2.5 overflow-hidden'
+            : 'w-full lg:w-[390px] max-h-[42dvh] lg:max-h-none shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3.5 flex flex-col gap-2.5 overflow-hidden'
+        }
+      >
         {/* Header Row */}
         <div className="flex items-center justify-between gap-1.5 shrink-0">
           <h2 className="text-sm font-semibold text-zinc-100 truncate">
@@ -960,9 +977,34 @@ export const CharacterManager: React.FC<Props> = ({
           )}
         </div>
       </div>
+      )}
 
-      {/* Right editor */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+      {/* Right editor (100% full-screen with back button on mobile detail page) */}
+      {showDetailPane && (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {isMobileLayout && (
+          <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/90">
+            <button
+              onClick={() => {
+                if (isDirty && !window.confirm('当前角色卡存在未保存的修改，确定放弃并返回吗？')) return;
+                setMobilePage('list');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100"
+            >
+              ← 返回角色卡库
+            </button>
+            <span className="text-xs font-semibold text-zinc-200 truncate">{selected?.name || '角色详情'}</span>
+            {selected && (
+              <button
+                onClick={handleSave}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-medium shrink-0"
+              >
+                <Save className="w-3 h-3" /> {isDirty ? '保存*' : '保存'}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
         {!selected ? (
           <div className="h-full flex items-center justify-center text-sm text-zinc-500">
             在左侧选择或导入一张 SillyTavern 角色卡
@@ -1541,7 +1583,9 @@ export const CharacterManager: React.FC<Props> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
+      )}
 
       {/* Tag Picker Modal (Filter / Single Card / Batch) */}
       {tagPickerMode === 'filter' && (

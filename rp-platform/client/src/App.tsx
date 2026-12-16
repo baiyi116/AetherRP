@@ -271,6 +271,7 @@ export default function App() {
           characters={characters}
           chats={chats}
           lorebooks={lorebooks}
+          isMobileLayout={isMobileLayout}
           onRefresh={loadAll}
           onStartChat={handleStartChat}
           onOpenChat={openChat}
@@ -284,11 +285,12 @@ export default function App() {
           characters={characters}
           personas={personas}
           chats={chats}
+          isMobileLayout={isMobileLayout}
           onRefresh={loadAll}
         />
       );
     }
-    if (tab === 'presets') return <PresetManager presets={presets} onRefresh={loadAll} />;
+    if (tab === 'presets') return <PresetManager presets={presets} isMobileLayout={isMobileLayout} onRefresh={loadAll} />;
     if (tab === 'scripts') {
       return (
         <ScriptsManager
@@ -296,6 +298,7 @@ export default function App() {
           characters={characters}
           presets={presets}
           globalMuted={scriptsMuted}
+          isMobileLayout={isMobileLayout}
           onToggleGlobalMute={handleToggleScriptsMuted}
           onScriptsChanged={loadAll}
         />
@@ -307,6 +310,7 @@ export default function App() {
           plugins={plugins}
           characters={characters}
           presets={presets}
+          isMobileLayout={isMobileLayout}
           onPluginsChanged={loadAll}
         />
       );
@@ -350,7 +354,11 @@ export default function App() {
   };
 
   return (
-    <div className="h-[100dvh] w-screen relative flex bg-zinc-950 text-zinc-100 overflow-hidden">
+    <div
+      className={`h-[100dvh] w-screen relative flex text-zinc-100 overflow-hidden ${
+        isMobileLayout ? 'bg-black justify-center' : 'bg-zinc-950'
+      }`}
+    >
       {/* Mobile Drawer Backdrop */}
       {isMobileLayout && mobileDrawerOpen && (
         <div
@@ -609,11 +617,11 @@ export default function App() {
         </button>
       )}
 
-      {/* Main Centered Content Stage (Fixed horizontally in center on desktop; immune to sidebar collapse; overflow-visible so upper-layer popovers never clip) */}
+      {/* Main Centered Content Stage (Fixed horizontally in center on desktop; standard mobile phone frame on portrait) */}
       <main
         className={
           isMobileLayout
-            ? 'flex-1 min-w-0 h-full relative flex flex-col overflow-hidden'
+            ? 'w-full max-w-[440px] mx-auto h-full relative flex flex-col overflow-hidden bg-zinc-950 border-x border-zinc-900 shadow-2xl'
             : 'w-full max-w-[1040px] mx-auto h-full relative flex flex-col overflow-visible border-x border-zinc-800/60 bg-zinc-950 shadow-2xl'
         }
       >

@@ -37,6 +37,7 @@ interface Props {
   characters: CharacterCard[];
   personas: Persona[];
   chats: ChatSession[];
+  isMobileLayout?: boolean;
   onRefresh: () => void;
 }
 
@@ -45,9 +46,11 @@ export const LorebookManager: React.FC<Props> = ({
   characters,
   personas,
   chats,
+  isMobileLayout = false,
   onRefresh,
 }) => {
   const [selected, setSelected] = useState<Lorebook | null>(lorebooks[0] || null);
+  const [mobilePage, setMobilePage] = useState<'list' | 'detail'>('list');
   const [categoryTab, setCategoryTab] = useState<'all' | LorebookCategory>('general');
   const [bookSearch, setBookSearch] = useState('');
   const [includedTags, setIncludedTags] = useState<string[]>([]);
@@ -332,10 +335,20 @@ export const LorebookManager: React.FC<Props> = ({
     });
   }, [selected, entrySearch, entryFilter]);
 
+  const showListPane = !isMobileLayout || mobilePage === 'list';
+  const showDetailPane = !isMobileLayout || mobilePage === 'detail';
+
   return (
-    <div className="h-full flex flex-col lg:flex-row bg-zinc-950">
+    <div className="h-full flex flex-col lg:flex-row bg-zinc-950 overflow-hidden">
       {/* Left Lorebook list with 3-category auto tabs, search & tags */}
-      <div className="w-full lg:w-[370px] max-h-[42dvh] lg:max-h-none shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3.5 flex flex-col gap-2.5 overflow-hidden">
+      {showListPane && (
+      <div
+        className={
+          isMobileLayout
+            ? 'flex-1 w-full min-h-0 p-3 flex flex-col gap-2.5 overflow-hidden'
+            : 'w-full lg:w-[370px] max-h-[42dvh] lg:max-h-none shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3.5 flex flex-col gap-2.5 overflow-hidden'
+        }
+      >
         <div className="flex items-center justify-between shrink-0">
           <h2 className="text-sm font-semibold text-zinc-100">
             世界书库 ({filteredBooks.length}/{lorebooks.length})
@@ -499,6 +512,7 @@ export const LorebookManager: React.FC<Props> = ({
                   onClick={() => {
                     setSelected(lb);
                     setEntrySearch('');
+                    if (isMobileLayout) setMobilePage('detail');
                   }}
                   className={`group px-2.5 py-2 rounded-xl border cursor-pointer transition-colors ${
                     selected?.id === lb.id
@@ -593,9 +607,34 @@ export const LorebookManager: React.FC<Props> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Right Entries Editor */}
-      <div className="flex-1 overflow-y-auto p-6">
+      {showDetailPane && (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {isMobileLayout && (
+          <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/90">
+            <button
+              onClick={() => {
+                if (isDirty && !window.confirm('当前世界书存在未保存的修改，确定放弃并返回吗？')) return;
+                setMobilePage('list');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100"
+            >
+              ← 返回世界书库
+            </button>
+            <span className="text-xs font-semibold text-zinc-200 truncate">{selected?.name || '世界书详情'}</span>
+            {selected && (
+              <button
+                onClick={handleSave}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-xs font-medium shrink-0"
+              >
+                <Save className="w-3 h-3" /> {isDirty ? '保存*' : '保存'}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
         <div className="max-w-4xl space-y-4">
           {/* 4-Layer Engine Config Bar */}
           {phase2Cfg && (
@@ -1017,7 +1056,9 @@ export const LorebookManager: React.FC<Props> = ({
           </div>
         )}
         </div>
+        </div>
       </div>
+      )}
 
       {showTagPicker && (
         <TagPickerModal

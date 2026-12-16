@@ -24,6 +24,7 @@ interface ScriptsManagerProps {
   characters: CharacterCard[];
   presets: Preset[];
   globalMuted: boolean;
+  isMobileLayout?: boolean;
   onToggleGlobalMute: (muted: boolean) => Promise<void>;
   onScriptsChanged: () => Promise<void>;
 }
@@ -33,10 +34,12 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
   characters,
   presets,
   globalMuted,
+  isMobileLayout = false,
   onToggleGlobalMute,
   onScriptsChanged,
 }) => {
   const [scopeFilter, setScopeFilter] = useState<'all' | ScriptScope>('all');
+  const [mobilePage, setMobilePage] = useState<'list' | 'detail'>('list');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(scripts[0]?.id || null);
   const [draft, setDraft] = useState<ScriptItem | null>(null);
@@ -77,11 +80,15 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
   const isDirty = Boolean(currentDraft && activeScript && JSON.stringify(currentDraft) !== JSON.stringify(activeScript));
 
   const selectScript = (item: ScriptItem) => {
-    if (selectedId === item.id) return;
+    if (selectedId === item.id) {
+      if (isMobileLayout) setMobilePage('detail');
+      return;
+    }
     if (isDirty && !window.confirm('当前脚本存在未保存的修改，确定放弃并切换吗？')) return;
     setSelectedId(item.id);
     setDraft(item);
     setDiagnosisReport(null);
+    if (isMobileLayout) setMobilePage('detail');
   };
 
   const flash = (msg: string) => {
@@ -353,7 +360,14 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
       {/* Main Split Pane */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Script List */}
-        <div className="w-80 shrink-0 border-r border-zinc-800/80 flex flex-col bg-zinc-900/30">
+        {(!isMobileLayout || mobilePage === 'list') && (
+        <div
+          className={
+            isMobileLayout
+              ? 'flex-1 w-full flex flex-col bg-zinc-900/30 min-h-0'
+              : 'w-80 shrink-0 border-r border-zinc-800/80 flex flex-col bg-zinc-900/30'
+          }
+        >
           <div className="p-3 border-b border-zinc-800/80 space-y-2">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
@@ -448,9 +462,24 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
             )}
           </div>
         </div>
+        )}
 
         {/* Right Script Editor */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-y-auto p-6">
+        {(!isMobileLayout || mobilePage === 'detail') && (
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {isMobileLayout && (
+            <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/90">
+              <button
+                onClick={() => setMobilePage('list')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 text-xs text-zinc-100"
+              >
+                ← 返回脚本列表
+              </button>
+              <span className="text-xs font-semibold text-zinc-200 truncate">{currentDraft?.name || '脚本详情'}</span>
+              <span className="w-12" />
+            </div>
+          )}
+          <div className="flex-1 flex flex-col min-w-0 overflow-y-auto p-4 sm:p-6">
           {!currentDraft ? (
             <div className="flex-1 flex items-center justify-center text-sm text-zinc-500">
               请在左侧选择或新建一条脚本
@@ -726,7 +755,9 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
+        )}
       </div>
       {/* Migration Preview Confirmation Modal */}
       {migrationPreview && (

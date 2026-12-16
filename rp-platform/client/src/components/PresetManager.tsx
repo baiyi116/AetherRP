@@ -7,11 +7,13 @@ import { DeleteWithAssetsModal, type LinkedAssetsData } from './DeleteWithAssets
 
 interface Props {
   presets: Preset[];
+  isMobileLayout?: boolean;
   onRefresh: () => void;
 }
 
-export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
+export const PresetManager: React.FC<Props> = ({ presets, isMobileLayout = false, onRefresh }) => {
   const [selected, setSelected] = useState<Preset | null>(presets.find((p) => p.isActive) || presets[0] || null);
+  const [mobilePage, setMobilePage] = useState<'list' | 'detail'>('list');
   const [onlyEnabled, setOnlyEnabled] = useState(false);
   const [blockSearch, setBlockSearch] = useState('');
   const [visibleBlocks, setVisibleBlocks] = useState(40);
@@ -24,10 +26,14 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
   const isDirty = Boolean(selected && savedSnapshot && JSON.stringify(selected) !== JSON.stringify(savedSnapshot));
 
   const selectPresetSafely = (p: Preset) => {
-    if (selected?.id === p.id) return;
+    if (selected?.id === p.id) {
+      if (isMobileLayout) setMobilePage('detail');
+      return;
+    }
     if (isDirty && !window.confirm('当前预设存在未保存的修改，确定放弃并切换吗？')) return;
     setSelected(p);
     setVisibleBlocks(40);
+    if (isMobileLayout) setMobilePage('detail');
   };
 
   const handleCreateBlank = async () => {
@@ -117,7 +123,14 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
 
   return (
     <div className="h-full flex flex-col lg:flex-row bg-zinc-950">
-      <div className="w-full lg:w-80 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 flex flex-col gap-3 overflow-y-auto">
+      {(!isMobileLayout || mobilePage === 'list') && (
+      <div
+        className={
+          isMobileLayout
+            ? 'flex-1 w-full min-h-0 p-3 flex flex-col gap-3 overflow-y-auto'
+            : 'w-full lg:w-80 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 flex flex-col gap-3 overflow-y-auto'
+        }
+      >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-zinc-100">预设编排 (Presets) ({presets.length})</h2>
           <button
@@ -172,8 +185,33 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
           ))}
         </div>
       </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto p-6">
+      {(!isMobileLayout || mobilePage === 'detail') && (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {isMobileLayout && (
+          <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/90">
+            <button
+              onClick={() => {
+                if (isDirty && !window.confirm('当前预设存在未保存的修改，确定放弃并返回吗？')) return;
+                setMobilePage('list');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100"
+            >
+              ← 返回预设列表
+            </button>
+            <span className="text-xs font-semibold text-zinc-200 truncate">{selected?.name || '预设详情'}</span>
+            {selected && (
+              <button
+                onClick={handleSave}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium shrink-0"
+              >
+                <Save className="w-3 h-3" /> {isDirty ? '保存*' : '保存'}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
         {!selected ? (
           <div className="h-full flex items-center justify-center text-sm text-zinc-500">选择或导入一套预设</div>
         ) : (
@@ -413,7 +451,9 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
             </div>
           </div>
         )}
+        </div>
       </div>
+      )}
 
       {deleteTarget && (
         <DeleteWithAssetsModal

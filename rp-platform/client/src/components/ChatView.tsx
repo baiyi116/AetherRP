@@ -234,6 +234,8 @@ export const ChatView: React.FC<Props> = ({
   const [qrContent, setQrContent] = useState('');
   const [qrActionType, setQrActionType] = useState<'send' | 'setinput' | 'slash' | 'transport'>('send');
   const [showChatConfig, setShowChatConfig] = useState(false);
+  const [showMobileTools, setShowMobileTools] = useState(false);
+  const [showMobileComposerMenu, setShowMobileComposerMenu] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [assistingInput, setAssistingInput] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -876,7 +878,39 @@ export const ChatView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className={`flex items-center gap-1 shrink-0 ${isMobileLayout ? 'flex-wrap' : 'flex-nowrap'}`}>
+        {isMobileLayout ? (
+          /* Mobile Portrait: Strictly single-row compact actions + collapsible tool drawer */
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                setRightPanel((p) => (p === 'status' ? 'none' : 'status'));
+              }}
+              className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
+                rightPanel === 'status'
+                  ? 'bg-sky-600/25 border-sky-500/50 text-sky-200'
+                  : 'bg-zinc-900 border-zinc-700/80 text-sky-300'
+              }`}
+              title="状态中心"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              状态
+            </button>
+            <button
+              onClick={() => setShowMobileTools((v) => !v)}
+              className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
+                showMobileTools
+                  ? 'bg-indigo-600 border-indigo-500 text-white'
+                  : 'bg-zinc-900 border-zinc-700/80 text-zinc-200'
+              }`}
+              title="展开对话工具箱"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              工具
+            </button>
+          </div>
+        ) : (
+        <div className="flex items-center gap-1 shrink-0 flex-nowrap">
           {/* Unified Per-Chat Config Popover (expands rightward from upper layer, never clipped) */}
           {!focusMode && (
             <div className="relative">
@@ -1196,7 +1230,95 @@ export const ChatView: React.FC<Props> = ({
             透视
           </button>
         </div>
+        )}
       </div>
+
+      {/* Mobile Portrait Top Tool Drawer (drops down neatly from 1-row header) */}
+      {isMobileLayout && showMobileTools && (
+        <div className="shrink-0 relative z-30 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur px-3 py-2.5 space-y-2 shadow-xl">
+          <div className="grid grid-cols-3 gap-1.5 text-xs">
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                setShowChatConfig(true);
+              }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-200"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" /> 对话配置
+            </button>
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                setRightPanel('director');
+              }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-amber-300"
+            >
+              <Clapperboard className="w-3.5 h-3.5" /> 导演台
+            </button>
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                setRightPanel('status');
+              }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sky-300"
+            >
+              <Activity className="w-3.5 h-3.5" /> 状态中心
+            </button>
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                setRightPanel('memory');
+              }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-emerald-300"
+            >
+              <Brain className="w-3.5 h-3.5" /> 记忆库
+            </button>
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                handleInspect(false);
+              }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-indigo-300"
+            >
+              <Layers className="w-3.5 h-3.5" /> 提示词透视
+            </button>
+            <button
+              onClick={() => {
+                setShowMobileTools(false);
+                setFocusMode((v) => !v);
+              }}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border ${
+                focusMode
+                  ? 'bg-fuchsia-600/25 border-fuchsia-500/50 text-fuchsia-200'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-300'
+              }`}
+            >
+              {focusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {focusMode ? '退出沉浸' : '沉浸模式'}
+            </button>
+          </div>
+          {effectivePlugins.filter((p) => p.slot === 'side_tab' || p.slot === 'toolbar_button').length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-zinc-800/80">
+              {effectivePlugins
+                .filter((p) => p.slot === 'side_tab' || p.slot === 'toolbar_button')
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      setShowMobileTools(false);
+                      if (p.slot === 'side_tab') setRightPanel(`plugin:${p.id}`);
+                      else setActiveToolbarPluginId(p.id);
+                    }}
+                    className="flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200"
+                  >
+                    <span>{p.icon}</span>
+                    <span>{p.name}</span>
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Lowest Layer · Center Display Screen (Messages + Top-Dropdown Companion Overlay) */}
       <div className="relative flex-1 min-h-0 z-10 flex flex-col overflow-hidden">
@@ -1604,10 +1726,16 @@ export const ChatView: React.FC<Props> = ({
         }}
       />
 
-      <div className="aether-composer px-3 sm:px-5 py-2 border-t border-zinc-800/80 bg-zinc-900/85 backdrop-blur space-y-1.5 relative">
-        {/* Compact Quick Replies & AI Action Strip (hidden in Focus Mode) */}
-        {!focusMode && (
-        <div className="flex items-center gap-1 flex-wrap">
+      <div className="aether-composer px-2.5 sm:px-5 py-2 border-t border-zinc-800/80 bg-zinc-900/85 backdrop-blur space-y-1.5 relative">
+        {/* Compact Quick Replies & AI Action Strip (Desktop inline; Mobile pops up from [+] button to save vertical height) */}
+        {!focusMode && (!isMobileLayout || showMobileComposerMenu) && (
+        <div
+          className={
+            isMobileLayout
+              ? 'pb-1.5 border-b border-zinc-800/80 flex items-center gap-1.5 flex-wrap'
+              : 'flex items-center gap-1 flex-wrap'
+          }
+        >
           {quickReplies.map((qr) => (
             <div
               key={qr.id}
@@ -1711,7 +1839,20 @@ export const ChatView: React.FC<Props> = ({
         </div>
         )}
 
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-1.5 sm:gap-2">
+          {isMobileLayout && !focusMode && (
+            <button
+              onClick={() => setShowMobileComposerMenu((v) => !v)}
+              className={`h-[38px] w-[38px] rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                showMobileComposerMenu
+                  ? 'bg-indigo-600 border-indigo-500 text-white'
+                  : 'bg-zinc-950 border-zinc-700/80 text-zinc-300'
+              }`}
+              title="展开快捷动作 / AI 帮答 / 继续生成"
+            >
+              {showMobileComposerMenu ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            </button>
+          )}
           <textarea
             id="send_textarea"
             ref={composerRef}
@@ -1723,7 +1864,7 @@ export const ChatView: React.FC<Props> = ({
                 handleSend();
               }
             }}
-            placeholder={`向 ${character.name} 发送消息... (Enter 发送，Shift+Enter 换行；留空回车触发 AI 回复)`}
+            placeholder={isMobileLayout ? `向 ${character.name} 发送消息...` : `向 ${character.name} 发送消息... (Enter 发送，Shift+Enter 换行；留空回车触发 AI 回复)`}
             rows={1}
             className="flex-1 bg-zinc-950/90 border border-zinc-700/80 rounded-xl px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 resize-y max-h-[220px] leading-snug"
           />
