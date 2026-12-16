@@ -383,7 +383,7 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-bold tracking-tight text-zinc-100 truncate">AetherRP</div>
-                <div className="text-[10px] text-indigo-300/90 truncate">v1.1 · 开放式 RP 框架</div>
+                <div className="text-[10px] text-indigo-300/90 truncate">v1.2 · 开放式 RP 框架</div>
               </div>
             </div>
             <button
