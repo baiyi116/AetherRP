@@ -68,13 +68,22 @@ statusRouter.put('/templates/:id', (req, res) => {
   const b = req.body || {};
   const now = new Date().toISOString();
   const nextScope =
-    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' ? b.scope : existing.scope || 'global';
+    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' || b.scope === 'orphaned'
+      ? b.scope
+      : existing.scope || 'global';
   const nextTargetId =
-    nextScope === 'global' ? null : b.targetId !== undefined ? b.targetId : existing.target_id || null;
+    nextScope === 'global' || nextScope === 'orphaned'
+      ? null
+      : b.targetId !== undefined
+        ? b.targetId
+        : existing.target_id || null;
+  const nextEnabled =
+    nextScope === 'orphaned' ? 0 : b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled;
+  const nextLegacyInfo = nextScope === 'orphaned' ? existing.legacy_info ?? null : null;
   db.prepare(
     `UPDATE status_templates SET
       name = ?, description = ?, mode = ?, tag_patterns = ?, linked_lorebook_id = ?,
-      analysis_prompt = ?, render_html = ?, enabled = ?, scope = ?, target_id = ?, updated_at = ?
+      analysis_prompt = ?, render_html = ?, enabled = ?, scope = ?, target_id = ?, legacy_info = ?, updated_at = ?
     WHERE id = ?`
   ).run(
     b.name ?? existing.name,
@@ -84,9 +93,10 @@ statusRouter.put('/templates/:id', (req, res) => {
     b.linkedLorebookId !== undefined ? b.linkedLorebookId : existing.linked_lorebook_id,
     b.analysisPrompt ?? existing.analysis_prompt,
     b.renderHtml ?? existing.render_html,
-    b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled,
+    nextEnabled,
     nextScope,
     nextTargetId,
+    nextLegacyInfo,
     now,
     req.params.id
   );

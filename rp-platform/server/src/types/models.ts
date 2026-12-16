@@ -119,6 +119,12 @@ export interface Preset {
   updatedAt: string;
 }
 
+export interface LegacyAssetInfo {
+  sourceType: 'character' | 'preset' | 'lorebook';
+  sourceName: string;
+  deletedAt: string;
+}
+
 export interface RegexRule {
   id: string;
   name: string;
@@ -128,8 +134,9 @@ export interface RegexRule {
   placement: number[]; // 1 = user input, 2 = AI output
   markdownOnly: boolean; // true = display only
   promptOnly: boolean; // true = prompt send only
-  scope: 'global' | 'preset' | 'character';
+  scope: 'global' | 'preset' | 'character' | 'orphaned';
   targetId: string | null;
+  legacyInfo?: LegacyAssetInfo | null;
   createdAt: string;
 }
 
@@ -293,8 +300,9 @@ export interface StatusTemplate {
   analysisPrompt: string;
   renderHtml: string; // Optional custom HTML/CSS template for sandboxed iframe
   enabled: boolean;
-  scope?: 'global' | 'character' | 'preset';
+  scope?: 'global' | 'character' | 'preset' | 'orphaned';
   targetId?: string | null;
+  legacyInfo?: LegacyAssetInfo | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -335,7 +343,7 @@ export interface MemoryEntity {
   updatedAt: string;
 }
 
-export type ScriptScope = 'global' | 'character' | 'preset';
+export type ScriptScope = 'global' | 'character' | 'preset' | 'orphaned';
 
 export interface ScriptButtonItem {
   name: string;
@@ -352,6 +360,7 @@ export interface ScriptItem {
   scope: ScriptScope;
   targetId: string | null; // characterId or presetId when scoped
   targetName?: string; // Hydrated display name
+  legacyInfo?: LegacyAssetInfo | null;
   source: 'manual' | 'tavern_helper_import' | 'card_embedded' | 'preset_embedded';
   buttonsEnabled: boolean;
   buttons: ScriptButtonItem[];
@@ -384,8 +393,9 @@ export interface PluginItem {
   icon: string; // Emoji or short badge text
   enabled: boolean;
   slot: PluginSlot;
-  scope?: 'global' | 'character' | 'preset';
+  scope?: 'global' | 'character' | 'preset' | 'orphaned';
   targetId?: string | null;
+  legacyInfo?: LegacyAssetInfo | null;
   permissions: PluginPermission[];
   htmlContent: string;
   storageData: Record<string, any>;

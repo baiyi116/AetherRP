@@ -216,22 +216,28 @@ scriptsRouter.put('/:id', (req, res) => {
   const b = req.body || {};
   const now = new Date().toISOString();
   const nextScope: ScriptScope =
-    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' ? b.scope : existing.scope;
+    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' || b.scope === 'orphaned'
+      ? b.scope
+      : existing.scope;
   const nextTargetId =
-    nextScope === 'global' ? null : b.targetId !== undefined ? b.targetId : existing.target_id;
+    nextScope === 'global' || nextScope === 'orphaned' ? null : b.targetId !== undefined ? b.targetId : existing.target_id;
+  const nextEnabled =
+    nextScope === 'orphaned' ? 0 : b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled;
+  const nextLegacyInfo = nextScope === 'orphaned' ? existing.legacy_info ?? null : null;
 
   db.prepare(
     `UPDATE scripts SET
-      name = ?, info = ?, content = ?, enabled = ?, scope = ?, target_id = ?,
+      name = ?, info = ?, content = ?, enabled = ?, scope = ?, target_id = ?, legacy_info = ?,
       buttons_enabled = ?, buttons = ?, data = ?, updated_at = ?
      WHERE id = ?`
   ).run(
     b.name !== undefined ? String(b.name) : existing.name,
     b.info !== undefined ? String(b.info) : existing.info,
     b.content !== undefined ? String(b.content) : existing.content,
-    b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled,
+    nextEnabled,
     nextScope,
     nextTargetId,
+    nextLegacyInfo,
     b.buttonsEnabled !== undefined ? (b.buttonsEnabled ? 1 : 0) : existing.buttons_enabled,
     b.buttons !== undefined ? JSON.stringify(b.buttons) : existing.buttons,
     b.data !== undefined ? JSON.stringify(b.data) : existing.data,

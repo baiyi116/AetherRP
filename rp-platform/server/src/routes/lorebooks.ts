@@ -147,6 +147,12 @@ lorebooksRouter.get('/:id/linked-assets', (req, res) => {
 
 lorebooksRouter.delete('/:id', (req, res) => {
   const lbId = req.params.id;
+  const existing = db.prepare('SELECT name FROM lorebooks WHERE id = ?').get(lbId) as { name: string } | undefined;
+  const legacyJson = JSON.stringify({
+    sourceType: 'lorebook',
+    sourceName: existing?.name || '已删除世界书',
+    deletedAt: new Date().toISOString(),
+  });
   const b = (req.body && typeof req.body === 'object' ? req.body : {}) as {
     selective?: boolean;
     deleteStatusTemplateIds?: string[];
@@ -156,10 +162,15 @@ lorebooksRouter.delete('/:id', (req, res) => {
     const delTpl = new Set(b.deleteStatusTemplateIds || []);
     for (const t of db.prepare('SELECT id FROM status_templates WHERE linked_lorebook_id = ?').all(lbId) as any[]) {
       if (delTpl.has(t.id)) db.prepare('DELETE FROM status_templates WHERE id = ?').run(t.id);
-      else db.prepare('UPDATE status_templates SET linked_lorebook_id = NULL WHERE id = ?').run(t.id);
+      else
+        db.prepare(
+          "UPDATE status_templates SET scope = 'orphaned', target_id = NULL, linked_lorebook_id = NULL, enabled = 0, legacy_info = ? WHERE id = ?"
+        ).run(legacyJson, t.id);
     }
   } else {
-    db.prepare('UPDATE status_templates SET linked_lorebook_id = NULL WHERE linked_lorebook_id = ?').run(lbId);
+    db.prepare(
+      "UPDATE status_templates SET scope = 'orphaned', target_id = NULL, linked_lorebook_id = NULL, enabled = 0, legacy_info = ? WHERE linked_lorebook_id = ?"
+    ).run(legacyJson, lbId);
   }
 
   // Cleanly unbind this lorebook from all characters, personas & chats

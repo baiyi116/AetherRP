@@ -171,6 +171,7 @@ export function mapScriptRow(
     scope,
     targetId: row.target_id || null,
     targetName,
+    legacyInfo: row.legacy_info ? JSON.parse(row.legacy_info) : null,
     source: row.source || 'manual',
     buttonsEnabled: Boolean(row.buttons_enabled),
     buttons: safeJsonParse(row.buttons, []),

@@ -45,8 +45,10 @@ export function mapStatusTemplateRow(row: any): StatusTemplate {
     analysisPrompt: row.analysis_prompt || '',
     renderHtml: row.render_html || '',
     enabled: Boolean(row.enabled),
-    scope: row.scope === 'character' || row.scope === 'preset' ? row.scope : 'global',
+    scope:
+      row.scope === 'character' || row.scope === 'preset' || row.scope === 'orphaned' ? row.scope : 'global',
     targetId: row.target_id || null,
+    legacyInfo: row.legacy_info ? JSON.parse(row.legacy_info) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -426,6 +428,7 @@ export async function analyzeChatStatuses(params: {
     const allTemplates = getAllStatusTemplates().filter((t) => {
       if (!t.enabled || t.mode !== 'independent_llm') return false;
       if (templateId && t.id !== templateId) return false;
+      if (t.scope === 'orphaned') return false;
       if (t.scope === 'character') return Boolean(chatRow && t.targetId === chatRow.character_id);
       if (t.scope === 'preset') return Boolean(effectivePresetId && t.targetId === effectivePresetId);
       return true;

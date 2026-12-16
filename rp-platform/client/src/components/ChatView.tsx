@@ -510,7 +510,7 @@ export const ChatView: React.FC<Props> = ({
   const userName = activePersona?.name || '你';
 
   const effectivePlugins = plugins.filter((p) => {
-    if (!p.enabled) return false;
+    if (!p.enabled || p.scope === 'orphaned') return false;
     if (p.scope === 'character') return p.targetId === character.id;
     if (p.scope === 'preset') return p.targetId === activePresetId;
     return true;

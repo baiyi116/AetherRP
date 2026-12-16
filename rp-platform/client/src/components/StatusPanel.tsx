@@ -405,13 +405,20 @@ export const StatusPanel: React.FC<Props> = ({
                       <input
                         type="checkbox"
                         checked={tpl.enabled}
+                        disabled={tpl.scope === 'orphaned'}
+                        title={tpl.scope === 'orphaned' ? '遗留资源不生效，请先编辑切换作用域后再启用' : '启用/停用模板'}
                         onChange={async (e) => {
                           const updated = await api.updateStatusTemplate(tpl.id, { enabled: e.target.checked });
                           setTemplates((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
                         }}
-                        className="accent-sky-500"
+                        className="accent-sky-500 disabled:opacity-40"
                       />
                       <span className="font-semibold text-zinc-100 truncate">{tpl.name}</span>
+                      {tpl.scope === 'orphaned' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50 shrink-0">
+                          遗留资源
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
@@ -440,6 +447,26 @@ export const StatusPanel: React.FC<Props> = ({
                     </div>
                   </div>
 
+                  {tpl.scope === 'orphaned' && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/35 border border-amber-700/50 text-[11px] text-amber-200/95">
+                      {tpl.legacyInfo ? (
+                        <>
+                          原来源：
+                          {tpl.legacyInfo.sourceType === 'character'
+                            ? '角色卡'
+                            : tpl.legacyInfo.sourceType === 'preset'
+                              ? '预设'
+                              : '世界书'}
+                          「{tpl.legacyInfo.sourceName}」 · 删除于{' '}
+                          {new Date(tpl.legacyInfo.deletedAt).toLocaleString('zh-CN', { hour12: false })}
+                        </>
+                      ) : (
+                        '遗留资源（原绑定来源已删除）'
+                      )}
+                      ；当前不生效，请点「编辑」切换作用域后再手动启用。
+                    </div>
+                  )}
+
                   {isEditing && editingTpl && (
                     <div className="pt-2 border-t border-zinc-800 space-y-2">
                       <input
@@ -463,11 +490,12 @@ export const StatusPanel: React.FC<Props> = ({
                           <select
                             value={editingTpl.scope || 'global'}
                             onChange={(e) => {
-                              const nextScope = e.target.value as 'global' | 'character' | 'preset';
+                              const nextScope = e.target.value as 'global' | 'character' | 'preset' | 'orphaned';
                               setEditingTpl({
                                 ...editingTpl,
                                 scope: nextScope,
-                                targetId: nextScope === 'global' ? null : editingTpl.targetId || null,
+                                targetId: nextScope === 'global' || nextScope === 'orphaned' ? null : editingTpl.targetId || null,
+                                enabled: nextScope === 'orphaned' ? false : editingTpl.enabled,
                               });
                             }}
                             className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-zinc-200"
@@ -475,6 +503,7 @@ export const StatusPanel: React.FC<Props> = ({
                             <option value="global">全局生效</option>
                             <option value="character">仅绑定指定角色卡</option>
                             <option value="preset">仅绑定指定预设</option>
+                            <option value="orphaned">遗留资源（不生效，待重新绑定）</option>
                           </select>
                         </div>
                         {editingTpl.scope === 'character' && (

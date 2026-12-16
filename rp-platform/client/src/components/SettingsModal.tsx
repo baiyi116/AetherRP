@@ -728,14 +728,28 @@ export const SettingsPanel: React.FC<Props> = ({
                             await api.updateRegex(r.id, { enabled: e.target.checked });
                             onRefreshAll();
                           }}
-                          className="accent-indigo-500"
+                          disabled={r.scope === 'orphaned'}
+                          title={r.scope === 'orphaned' ? '遗留资源不生效，请先更改生效范围后再启用' : '启用/停用正则'}
+                          className="accent-indigo-500 disabled:opacity-40"
                         />
                         <span className="text-sm font-medium text-zinc-100">{r.name}</span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
                           {r.markdownOnly ? '仅显示过滤' : r.promptOnly ? '仅发送过滤' : '双端生效'}
                         </span>
+                        {r.scope === 'orphaned' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50">
+                            遗留资源
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] font-mono text-zinc-400 truncate mt-1">{r.findRegex}</div>
+                      {r.scope === 'orphaned' && (
+                        <div className="text-[11px] text-amber-300/90 mt-1">
+                          {r.legacyInfo
+                            ? `原来源：${r.legacyInfo.sourceType === 'character' ? '角色卡' : r.legacyInfo.sourceType === 'preset' ? '预设' : '世界书'}「${r.legacyInfo.sourceName}」 · 删除于 ${new Date(r.legacyInfo.deletedAt).toLocaleString('zh-CN', { hour12: false })}（不生效，请切换范围并手动启用）`
+                            : '遗留资源（不生效，请切换范围并手动启用）'}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-1">
                       <button
@@ -842,14 +856,18 @@ export const SettingsPanel: React.FC<Props> = ({
                     <select
                       value={r.scope || 'global'}
                       onChange={async (e) => {
-                        const nextScope = e.target.value as 'global' | 'preset' | 'character';
+                        const nextScope = e.target.value as 'global' | 'preset' | 'character' | 'orphaned';
                         const defaultTarget =
                           nextScope === 'preset'
                             ? presets[0]?.id || null
                             : nextScope === 'character'
                             ? characters[0]?.id || null
                             : null;
-                        await api.updateRegex(r.id, { scope: nextScope, targetId: defaultTarget });
+                        await api.updateRegex(r.id, {
+                          scope: nextScope,
+                          targetId: defaultTarget,
+                          ...(nextScope === 'orphaned' ? { enabled: false } : {}),
+                        });
                         onRefreshAll();
                       }}
                       className="bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-zinc-200"
@@ -857,6 +875,7 @@ export const SettingsPanel: React.FC<Props> = ({
                       <option value="global">全局生效</option>
                       <option value="preset">仅绑定指定预设</option>
                       <option value="character">仅绑定指定角色卡</option>
+                      <option value="orphaned">遗留资源（不生效，待重新绑定）</option>
                     </select>
 
                     {r.scope === 'preset' && (

@@ -208,6 +208,12 @@ presetsRouter.get('/:id/linked-assets', (req, res) => {
 
 presetsRouter.delete('/:id', (req, res) => {
   const presetId = req.params.id;
+  const existing = db.prepare('SELECT name FROM presets WHERE id = ?').get(presetId) as { name: string } | undefined;
+  const legacyJson = JSON.stringify({
+    sourceType: 'preset',
+    sourceName: existing?.name || '已删除预设',
+    deletedAt: new Date().toISOString(),
+  });
   const b = (req.body && typeof req.body === 'object' ? req.body : {}) as {
     selective?: boolean;
     deleteRegexIds?: string[];
@@ -220,22 +226,38 @@ presetsRouter.delete('/:id', (req, res) => {
     const delRegex = new Set(b.deleteRegexIds || []);
     for (const r of db.prepare("SELECT id FROM regex_rules WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
       if (delRegex.has(r.id)) db.prepare('DELETE FROM regex_rules WHERE id = ?').run(r.id);
-      else db.prepare("UPDATE regex_rules SET scope = 'global', target_id = NULL WHERE id = ?").run(r.id);
+      else
+        db.prepare("UPDATE regex_rules SET scope = 'orphaned', target_id = NULL, enabled = 0, legacy_info = ? WHERE id = ?").run(
+          legacyJson,
+          r.id
+        );
     }
     const delScripts = new Set(b.deleteScriptIds || []);
     for (const s of db.prepare("SELECT id FROM scripts WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
       if (delScripts.has(s.id)) db.prepare('DELETE FROM scripts WHERE id = ?').run(s.id);
-      else db.prepare("UPDATE scripts SET scope = 'global', target_id = NULL WHERE id = ?").run(s.id);
+      else
+        db.prepare("UPDATE scripts SET scope = 'orphaned', target_id = NULL, enabled = 0, legacy_info = ? WHERE id = ?").run(
+          legacyJson,
+          s.id
+        );
     }
     const delTpl = new Set(b.deleteStatusTemplateIds || []);
     for (const t of db.prepare("SELECT id FROM status_templates WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
       if (delTpl.has(t.id)) db.prepare('DELETE FROM status_templates WHERE id = ?').run(t.id);
-      else db.prepare("UPDATE status_templates SET scope = 'global', target_id = NULL WHERE id = ?").run(t.id);
+      else
+        db.prepare("UPDATE status_templates SET scope = 'orphaned', target_id = NULL, enabled = 0, legacy_info = ? WHERE id = ?").run(
+          legacyJson,
+          t.id
+        );
     }
     const delPl = new Set(b.deletePluginIds || []);
     for (const p of db.prepare("SELECT id FROM plugins WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
       if (delPl.has(p.id)) db.prepare('DELETE FROM plugins WHERE id = ?').run(p.id);
-      else db.prepare("UPDATE plugins SET scope = 'global', target_id = NULL WHERE id = ?").run(p.id);
+      else
+        db.prepare("UPDATE plugins SET scope = 'orphaned', target_id = NULL, enabled = 0, legacy_info = ? WHERE id = ?").run(
+          legacyJson,
+          p.id
+        );
     }
   } else {
     db.prepare("DELETE FROM scripts WHERE scope = 'preset' AND target_id = ?").run(presetId);

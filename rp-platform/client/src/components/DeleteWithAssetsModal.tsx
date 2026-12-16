@@ -101,7 +101,7 @@ export const DeleteWithAssetsModal: React.FC<Props> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-zinc-300 font-medium">
-                  检测到 {totalAssets} 项关联资源（勾选表示一并删除，未勾选则保留并转为全局）：
+                  检测到 {totalAssets} 项关联资源（勾选表示一并删除；未勾选则保留为「遗留资源」，自动禁用并记录原来源与删除时间）：
                 </span>
               </div>
 

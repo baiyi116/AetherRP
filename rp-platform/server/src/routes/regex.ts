@@ -18,8 +18,10 @@ export function mapRegexRow(row: any): RegexRule {
     placement: JSON.parse(row.placement || '[2]'),
     markdownOnly: Boolean(row.markdown_only),
     promptOnly: Boolean(row.prompt_only),
-    scope: row.scope === 'preset' || row.scope === 'character' ? row.scope : 'global',
+    scope:
+      row.scope === 'preset' || row.scope === 'character' || row.scope === 'orphaned' ? row.scope : 'global',
     targetId: row.target_id || null,
+    legacyInfo: row.legacy_info ? JSON.parse(row.legacy_info) : null,
     createdAt: row.created_at,
   };
 }
@@ -100,20 +102,28 @@ regexRouter.put('/:id', (req, res) => {
     return;
   }
   const b = req.body || {};
-  const nextScope = b.scope ?? existing.scope ?? 'global';
-  const nextTarget = nextScope === 'global' ? null : b.targetId !== undefined ? b.targetId : existing.target_id;
+  const nextScope =
+    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' || b.scope === 'orphaned'
+      ? b.scope
+      : existing.scope ?? 'global';
+  const nextTarget =
+    nextScope === 'global' || nextScope === 'orphaned' ? null : b.targetId !== undefined ? b.targetId : existing.target_id;
+  const nextEnabled =
+    nextScope === 'orphaned' ? 0 : b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled;
+  const nextLegacyInfo = nextScope === 'orphaned' ? existing.legacy_info ?? null : null;
   db.prepare(
-    'UPDATE regex_rules SET name = ?, find_regex = ?, replace_string = ?, enabled = ?, placement = ?, markdown_only = ?, prompt_only = ?, scope = ?, target_id = ? WHERE id = ?'
+    'UPDATE regex_rules SET name = ?, find_regex = ?, replace_string = ?, enabled = ?, placement = ?, markdown_only = ?, prompt_only = ?, scope = ?, target_id = ?, legacy_info = ? WHERE id = ?'
   ).run(
     b.name ?? existing.name,
     b.findRegex ?? existing.find_regex,
     b.replaceString ?? existing.replace_string,
-    b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled,
+    nextEnabled,
     b.placement ? JSON.stringify(b.placement) : existing.placement,
     b.markdownOnly !== undefined ? (b.markdownOnly ? 1 : 0) : existing.markdown_only,
     b.promptOnly !== undefined ? (b.promptOnly ? 1 : 0) : existing.prompt_only,
     nextScope,
     nextTarget,
+    nextLegacyInfo,
     req.params.id
   );
   const row = db.prepare('SELECT * FROM regex_rules WHERE id = ?').get(req.params.id);

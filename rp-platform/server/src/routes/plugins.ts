@@ -30,8 +30,10 @@ export function mapPluginRow(row: any): PluginItem {
     icon: row.icon || '🧩',
     enabled: Boolean(row.enabled),
     slot: (row.slot || 'floating_widget') as PluginSlot,
-    scope: row.scope === 'character' || row.scope === 'preset' ? row.scope : 'global',
+    scope:
+      row.scope === 'character' || row.scope === 'preset' || row.scope === 'orphaned' ? row.scope : 'global',
     targetId: row.target_id || null,
+    legacyInfo: row.legacy_info ? JSON.parse(row.legacy_info) : null,
     permissions: safeJson<PluginPermission[]>(row.permissions, []),
     htmlContent: row.html_content || '',
     storageData: safeJson<Record<string, any>>(row.storage_data, {}),
@@ -201,14 +203,23 @@ pluginsRouter.put('/:id', (req, res) => {
   const b = req.body || {};
   const now = new Date().toISOString();
   const nextScope =
-    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' ? b.scope : existing.scope || 'global';
+    b.scope === 'global' || b.scope === 'character' || b.scope === 'preset' || b.scope === 'orphaned'
+      ? b.scope
+      : existing.scope || 'global';
   const nextTargetId =
-    nextScope === 'global' ? null : b.targetId !== undefined ? b.targetId : existing.target_id || null;
+    nextScope === 'global' || nextScope === 'orphaned'
+      ? null
+      : b.targetId !== undefined
+        ? b.targetId
+        : existing.target_id || null;
+  const nextEnabled =
+    nextScope === 'orphaned' ? 0 : b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled;
+  const nextLegacyInfo = nextScope === 'orphaned' ? existing.legacy_info ?? null : null;
 
   db.prepare(
     `UPDATE plugins SET
       name = ?, version = ?, author = ?, description = ?, icon = ?,
-      enabled = ?, slot = ?, scope = ?, target_id = ?, permissions = ?, html_content = ?, updated_at = ?
+      enabled = ?, slot = ?, scope = ?, target_id = ?, legacy_info = ?, permissions = ?, html_content = ?, updated_at = ?
      WHERE id = ?`
   ).run(
     b.name !== undefined ? String(b.name) : existing.name,
@@ -216,10 +227,11 @@ pluginsRouter.put('/:id', (req, res) => {
     b.author !== undefined ? String(b.author) : existing.author,
     b.description !== undefined ? String(b.description) : existing.description,
     b.icon !== undefined ? String(b.icon).slice(0, 4) : existing.icon,
-    b.enabled !== undefined ? (b.enabled ? 1 : 0) : existing.enabled,
+    nextEnabled,
     b.slot !== undefined ? normalizeSlot(b.slot) : existing.slot,
     nextScope,
     nextTargetId,
+    nextLegacyInfo,
     b.permissions !== undefined ? JSON.stringify(normalizePermissions(b.permissions)) : existing.permissions,
     b.htmlContent !== undefined ? String(b.htmlContent) : existing.html_content,
     now,

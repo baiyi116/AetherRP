@@ -248,6 +248,19 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
   const scopeLabel = (s: ScriptItem) => {
     if (s.scope === 'character') return `角色卡: ${s.targetName || '未关联'}`;
     if (s.scope === 'preset') return `预设: ${s.targetName || '未关联'}`;
+    if (s.scope === 'orphaned') {
+      const srcLabel =
+        s.legacyInfo?.sourceType === 'character'
+          ? '角色卡'
+          : s.legacyInfo?.sourceType === 'preset'
+            ? '预设'
+            : s.legacyInfo?.sourceType === 'lorebook'
+              ? '世界书'
+              : '源文件';
+      return s.legacyInfo
+        ? `遗留 · 原${srcLabel}: ${s.legacyInfo.sourceName}`
+        : '遗留资源（不生效）';
+    }
     return '全局脚本';
   };
 
@@ -358,6 +371,7 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
                   ['global', '全局'],
                   ['character', '角色卡'],
                   ['preset', '预设'],
+                  ['orphaned', '遗留'],
                 ] as const
               ).map(([k, label]) => (
                 <button
@@ -400,12 +414,14 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
                         <div className="text-[10px] text-zinc-400 truncate mt-0.5">{scopeLabel(item)}</div>
                       </div>
                       <label
-                        className="inline-flex items-center cursor-pointer shrink-0 mt-0.5"
+                        className={`inline-flex items-center shrink-0 mt-0.5 ${item.scope === 'orphaned' ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
                         onClick={(e) => e.stopPropagation()}
+                        title={item.scope === 'orphaned' ? '遗留资源不生效，请先切换作用域后再启用' : '启用/停用脚本'}
                       >
                         <input
                           type="checkbox"
                           checked={item.enabled}
+                          disabled={item.scope === 'orphaned'}
                           onChange={(e) => handleToggleEnabled(item, e.target.checked)}
                           className="accent-violet-500 w-3.5 h-3.5"
                         />
@@ -564,6 +580,27 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
                 </div>
               )}
 
+              {currentDraft.scope === 'orphaned' && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/35 border border-amber-700/50 text-xs text-amber-200 space-y-1">
+                  <div className="font-medium">遗留资源（已自动停用，运行时不会生效）</div>
+                  {currentDraft.legacyInfo && (
+                    <div className="text-[11px] text-amber-300/90">
+                      原来源：
+                      {currentDraft.legacyInfo.sourceType === 'character'
+                        ? '角色卡'
+                        : currentDraft.legacyInfo.sourceType === 'preset'
+                          ? '预设'
+                          : '世界书'}
+                      「{currentDraft.legacyInfo.sourceName}」 · 删除于{' '}
+                      {new Date(currentDraft.legacyInfo.deletedAt).toLocaleString('zh-CN', { hour12: false })}
+                    </div>
+                  )}
+                  <div className="text-[11px] text-amber-300/75">
+                    如需继续使用，请先将下方「作用域」切换为全局/角色卡/预设并保存，再手动勾选启用。
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">作用域</label>
@@ -574,7 +611,8 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
                       setDraft({
                         ...currentDraft,
                         scope: nextScope,
-                        targetId: nextScope === 'global' ? null : currentDraft.targetId,
+                        targetId: nextScope === 'global' || nextScope === 'orphaned' ? null : currentDraft.targetId,
+                        enabled: nextScope === 'orphaned' ? false : currentDraft.enabled,
                       });
                     }}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100"
@@ -582,6 +620,7 @@ export const ScriptsManager: React.FC<ScriptsManagerProps> = ({
                     <option value="global">全局脚本（所有对话生效）</option>
                     <option value="character">角色卡专属</option>
                     <option value="preset">预设专属</option>
+                    <option value="orphaned">遗留资源（不生效，待重新绑定）</option>
                   </select>
                 </div>
 

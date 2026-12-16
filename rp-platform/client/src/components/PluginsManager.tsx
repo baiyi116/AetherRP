@@ -258,14 +258,29 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
                             官方示例
                           </span>
                         )}
+                        {item.scope === 'orphaned' && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50">
+                            遗留
+                          </span>
+                        )}
                       </div>
-                      <div className="text-[10px] text-zinc-400 mt-0.5">{SLOT_LABELS[item.slot]}</div>
+                      <div className="text-[10px] text-zinc-400 mt-0.5">
+                        {SLOT_LABELS[item.slot]}
+                        {item.scope === 'orphaned' && item.legacyInfo && (
+                          <span className="text-amber-400/90 ml-1">· 原来源: {item.legacyInfo.sourceName}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  <label onClick={(e) => e.stopPropagation()} className="cursor-pointer shrink-0 mt-1">
+                  <label
+                    onClick={(e) => e.stopPropagation()}
+                    className={`shrink-0 mt-1 ${item.scope === 'orphaned' ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
+                    title={item.scope === 'orphaned' ? '遗留资源不生效，请先切换作用域后再启用' : '启用/停用插件'}
+                  >
                     <input
                       type="checkbox"
                       checked={item.enabled}
+                      disabled={item.scope === 'orphaned'}
                       onChange={(e) => handleToggleEnabled(item, e.target.checked)}
                       className="accent-emerald-500 w-3.5 h-3.5"
                     />
@@ -328,6 +343,27 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
                 </div>
               </div>
 
+              {current.scope === 'orphaned' && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/35 border border-amber-700/50 text-xs text-amber-200 space-y-1">
+                  <div className="font-medium">遗留资源（已自动停用，运行时不会加载）</div>
+                  {current.legacyInfo && (
+                    <div className="text-[11px] text-amber-300/90">
+                      原来源：
+                      {current.legacyInfo.sourceType === 'character'
+                        ? '角色卡'
+                        : current.legacyInfo.sourceType === 'preset'
+                          ? '预设'
+                          : '世界书'}
+                      「{current.legacyInfo.sourceName}」 · 删除于{' '}
+                      {new Date(current.legacyInfo.deletedAt).toLocaleString('zh-CN', { hour12: false })}
+                    </div>
+                  )}
+                  <div className="text-[11px] text-amber-300/75">
+                    如需继续使用，请先将下方「生效作用域」改为全局/角色卡/预设并保存，再手动勾选启用。
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">挂载槽位（Slot）</label>
@@ -369,11 +405,12 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
                   <select
                     value={current.scope || 'global'}
                     onChange={(e) => {
-                      const nextScope = e.target.value as 'global' | 'character' | 'preset';
+                      const nextScope = e.target.value as 'global' | 'character' | 'preset' | 'orphaned';
                       setDraft({
                         ...current,
                         scope: nextScope,
-                        targetId: nextScope === 'global' ? null : current.targetId || null,
+                        targetId: nextScope === 'global' || nextScope === 'orphaned' ? null : current.targetId || null,
+                        enabled: nextScope === 'orphaned' ? false : current.enabled,
                       });
                     }}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100"
@@ -381,6 +418,7 @@ export const PluginsManager: React.FC<PluginsManagerProps> = ({
                     <option value="global">全局（所有对话生效）</option>
                     <option value="character">仅绑定指定角色卡</option>
                     <option value="preset">仅绑定指定预设</option>
+                    <option value="orphaned">遗留资源（不生效，待重新绑定）</option>
                   </select>
                 </div>
                 {current.scope === 'character' && (

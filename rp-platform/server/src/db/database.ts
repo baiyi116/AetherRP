@@ -289,6 +289,10 @@ function ensureColumn(table: string, column: string, definition: string) {
 ensureColumn('characters', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('personas', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('chats', 'transport_mode', "TEXT NOT NULL DEFAULT 'standard'");
+ensureColumn('scripts', 'legacy_info', 'TEXT');
+ensureColumn('regex_rules', 'legacy_info', 'TEXT');
+ensureColumn('status_templates', 'legacy_info', 'TEXT');
+ensureColumn('plugins', 'legacy_info', 'TEXT');
 ensureColumn('lorebooks', 'tags', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('regex_rules', 'scope', "TEXT NOT NULL DEFAULT 'global'");
 ensureColumn('regex_rules', 'target_id', 'TEXT');
