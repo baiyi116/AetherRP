@@ -99,6 +99,15 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  suggestCharacterTags: (id: string) =>
+    req<{
+      suggestions: Array<{
+        tag: string;
+        isExisting: boolean;
+        alreadyOnCard: boolean;
+        reason: string;
+      }>;
+    }>(`/api/characters/${id}/suggest-tags`, { method: 'POST' }),
   uploadCharacterAvatar: (id: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);

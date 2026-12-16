@@ -3,12 +3,13 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
-import { AVATARS_DIR, db, getPhase2Config } from '../db/database.js';
+import { AVATARS_DIR, db, getModelRouterConfig, getPhase2Config } from '../db/database.js';
 import { extractJsonFromPng, normalizeCharacterCardJson } from '../services/pngCardParser.js';
 import { buildSillyTavernV2Png } from '../services/pngCardExporter.js';
 import { parseSillyTavernRegex } from '../services/regexEngine.js';
 import { syncEmbeddedScriptsForCharacter } from '../services/scriptEngine.js';
-import type { CharacterCard } from '../types/models.js';
+import { completeAssistantTask, resolveEndpoint } from '../services/llmClient.js';
+import type { CharacterCard, CharacterCardMeta } from '../types/models.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 export const charactersRouter = Router();
@@ -18,6 +19,13 @@ export function mapCharacterRow(row: any): CharacterCard {
   const mergedIds = Array.from(
     new Set([...(row.linked_lorebook_id ? [row.linked_lorebook_id] : []), ...parsedIds])
   );
+  let cardMeta: CharacterCardMeta = {};
+  try {
+    const parsed = JSON.parse(row.card_meta || '{}');
+    if (parsed && typeof parsed === 'object') cardMeta = parsed;
+  } catch {
+    cardMeta = {};
+  }
   return {
     id: row.id,
     name: row.name,
@@ -32,6 +40,7 @@ export function mapCharacterRow(row: any): CharacterCard {
     postHistoryInstructions: row.post_history_instructions,
     creatorNotes: row.creator_notes,
     tags: JSON.parse(row.tags || '[]'),
+    cardMeta,
     antiSlopWhitelist: JSON.parse(row.anti_slop_whitelist || '[]'),
     specVersion: row.spec_version,
     rawCardJson: row.raw_card_json,
@@ -235,7 +244,7 @@ charactersRouter.put('/:id', (req, res) => {
     `UPDATE characters SET
       name = ?, description = ?, personality = ?, scenario = ?, first_mes = ?,
       alternate_greetings = ?, mes_example = ?, system_prompt = ?,
-      post_history_instructions = ?, creator_notes = ?, tags = ?, anti_slop_whitelist = ?,
+      post_history_instructions = ?, creator_notes = ?, tags = ?, card_meta = ?, anti_slop_whitelist = ?,
       linked_lorebook_id = ?, linked_lorebook_ids = ?, updated_at = ?
     WHERE id = ?`
   ).run(
@@ -250,6 +259,7 @@ charactersRouter.put('/:id', (req, res) => {
     b.postHistoryInstructions ?? (existing as any).post_history_instructions,
     b.creatorNotes ?? (existing as any).creator_notes,
     JSON.stringify(b.tags ?? JSON.parse((existing as any).tags || '[]')),
+    JSON.stringify(b.cardMeta !== undefined ? b.cardMeta : JSON.parse((existing as any).card_meta || '{}')),
     JSON.stringify(b.antiSlopWhitelist ?? JSON.parse((existing as any).anti_slop_whitelist || '[]')),
     primaryLinkedId,
     JSON.stringify(linkedIds),
@@ -654,4 +664,83 @@ charactersRouter.delete('/:id', (req, res) => {
 
   db.prepare('DELETE FROM characters WHERE id = ?').run(charId);
   res.json({ ok: true });
+});
+
+// On-demand AI tag suggestion via assistant model (user-triggered only)
+charactersRouter.post('/:id/suggest-tags', async (req, res) => {
+  try {
+    const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id) as any;
+    if (!row) {
+      res.status(404).json({ error: '角色卡不存在' });
+      return;
+    }
+    const card = mapCharacterRow(row);
+    const allRows = db.prepare('SELECT tags FROM characters').all() as Array<{ tags: string }>;
+    const tagCounts = new Map<string, number>();
+    for (const r of allRows) {
+      try {
+        for (const t of JSON.parse(r.tags || '[]')) {
+          const clean = String(t).trim();
+          if (clean && clean !== '收藏') tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const existingLibraryTags = Array.from(tagCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 80)
+      .map(([t]) => t);
+
+    const routerCfg = getModelRouterConfig();
+    const endpoint = resolveEndpoint(routerCfg, 'assistant');
+    const summaryText = [
+      `角色名：${card.name}`,
+      card.description ? `角色设定：${card.description.slice(0, 1800)}` : '',
+      card.personality ? `性格：${card.personality.slice(0, 400)}` : '',
+      card.scenario ? `背景/场景：${card.scenario.slice(0, 600)}` : '',
+      card.firstMes ? `开场白摘录：${card.firstMes.slice(0, 600)}` : '',
+      card.tags.length > 0 ? `当前已有标签：${card.tags.join(', ')}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const rawReply = await completeAssistantTask({
+      endpoint,
+      systemPrompt: `你是角色卡标签整理助手。请根据角色卡设定，为其推荐 3~6 个精炼、高辨识度的中文分类标签（涵盖世界观/题材、角色核心特质、玩法类型）。
+要求：
+1. 优先复用用户标签库里已有的近义标签，避免同义词分裂（例如库里已有「奇幻」就不要再造「西幻」「Fantasy」）。
+2. 禁止推荐「收藏」及无意义的平台水词（如 OC、角色卡、RP、V3、女性/男性等过于宽泛的词）。
+3. 只输出严格 JSON 数组，不要 Markdown 代码块或多余解释，格式：
+[{"tag":"标签名","isExisting":true,"reason":"一句话理由"}]`,
+      userPrompt: `用户标签库中已有标签（按频次排序）：\n${existingLibraryTags.length > 0 ? existingLibraryTags.join('、') : '（暂无已有标签）'}\n\n---\n待分析角色卡：\n${summaryText}`,
+      maxTokens: 1024,
+      temperature: 0.3,
+    });
+
+    const jsonMatch = rawReply.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) {
+      res.status(502).json({ error: '副手模型未返回有效的标签 JSON 列表' });
+      return;
+    }
+    const parsed = JSON.parse(jsonMatch[0]);
+    const existingSet = new Set(existingLibraryTags);
+    const currentSet = new Set(card.tags);
+    const suggestions = (Array.isArray(parsed) ? parsed : [])
+      .map((item: any) => {
+        const tag = String(item?.tag || '').replace(/^#/, '').trim();
+        return {
+          tag,
+          isExisting: existingSet.has(tag) || Boolean(item?.isExisting),
+          alreadyOnCard: currentSet.has(tag),
+          reason: String(item?.reason || '').trim(),
+        };
+      })
+      .filter((x) => x.tag && x.tag !== '收藏')
+      .slice(0, 8);
+
+    res.json({ suggestions });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'AI 标签分析失败' });
+  }
 });

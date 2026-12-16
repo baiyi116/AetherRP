@@ -269,9 +269,11 @@ export default function App() {
       return (
         <CharacterManager
           characters={characters}
+          chats={chats}
           lorebooks={lorebooks}
           onRefresh={loadAll}
           onStartChat={handleStartChat}
+          onOpenChat={openChat}
         />
       );
     }

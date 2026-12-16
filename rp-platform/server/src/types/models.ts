@@ -33,6 +33,13 @@ export interface ModelRouterConfig {
   };
 }
 
+export interface CharacterCardMeta {
+  sourceUrl?: string;
+  author?: string;
+  notes?: string;
+  customFields?: Array<{ key: string; value: string }>;
+}
+
 export interface CharacterCard {
   id: string;
   name: string;
@@ -47,6 +54,7 @@ export interface CharacterCard {
   postHistoryInstructions: string;
   creatorNotes: string;
   tags: string[];
+  cardMeta?: CharacterCardMeta;
   antiSlopWhitelist?: string[];
   specVersion: string;
   rawCardJson: string | null;

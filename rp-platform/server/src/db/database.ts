@@ -287,6 +287,7 @@ function ensureColumn(table: string, column: string, definition: string) {
 }
 
 ensureColumn('characters', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('characters', 'card_meta', "TEXT NOT NULL DEFAULT '{}'");
 ensureColumn('personas', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('chats', 'transport_mode', "TEXT NOT NULL DEFAULT 'standard'");
 ensureColumn('scripts', 'legacy_info', 'TEXT');
