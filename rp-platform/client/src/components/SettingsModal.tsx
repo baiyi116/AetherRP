@@ -85,6 +85,7 @@ export const SettingsPanel: React.FC<Props> = ({
   const [tab, setTab] = useState<'models' | 'prompts' | 'personas' | 'regex'>('models');
   const [cfg, setCfg] = useState<ModelRouterConfig>(routerConfig);
   const [notice, setNotice] = useState<string | null>(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const [fetchedModelsMap, setFetchedModelsMap] = useState<Record<string, string[]>>({});
   const [loadingModelsId, setLoadingModelsId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -323,24 +324,63 @@ export const SettingsPanel: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Full User Data ZIP Backup Card (SillyTavern-style folder replacement restore) */}
+            {/* Full User Data ZIP Backup & Restore Card */}
             <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap">
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 flex-1 min-w-[260px]">
                 <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-emerald-400" />
-                  全量用户数据打包备份（SillyTavern 同款）
+                  全量用户数据打包备份与恢复
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  一键打包下载完整 <code className="text-emerald-300">data/</code> 文件夹压缩包（含 SQLite 数据库与全部角色头像）；恢复或迁移电脑时直接解压覆盖 <code className="text-zinc-300">rp-platform/data</code> 目录即可。
+                  一键导出或导入完整 <code className="text-emerald-300">data/</code> 压缩包（含 SQLite 数据库与全部角色头像）；导入恢复前会自动保留一份原库快照 <code className="text-zinc-300">rp.sqlite.pre-restore.bak</code>。
                 </p>
               </div>
-              <a
-                href={api.getBackupZipUrl()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shrink-0 transition"
-              >
-                <Download className="w-3.5 h-3.5" />
-                导出全套数据 (.zip)
-              </a>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <a
+                  href={api.getBackupZipUrl()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  导出全套数据 (.zip)
+                </a>
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition cursor-pointer ${
+                    restoringBackup ? 'opacity-50 pointer-events-none' : ''
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {restoringBackup ? '正在恢复...' : '导入备份数据 (.zip)'}
+                  <input
+                    type="file"
+                    accept=".zip"
+                    className="hidden"
+                    disabled={restoringBackup}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      if (
+                        !window.confirm(
+                          `确定从「${file.name}」恢复全量备份吗？\n\n这将会用备份包中的角色卡、世界书、对话、预设与设置覆盖当前数据（系统会自动将当前数据库另存为 rp.sqlite.pre-restore.bak 防误操作）。`
+                        )
+                      ) {
+                        return;
+                      }
+                      setRestoringBackup(true);
+                      try {
+                        const res = await api.restoreBackupZip(file);
+                        setNotice(res.message);
+                        onRefreshAll();
+                        setTimeout(() => window.location.reload(), 1200);
+                      } catch (err: any) {
+                        setNotice(`导入备份失败：${err.message}`);
+                      } finally {
+                        setRestoringBackup(false);
+                      }
+                    }}
+                  />
+                </label>
+              </div>
             </div>
 
             {/* Endpoints list */}

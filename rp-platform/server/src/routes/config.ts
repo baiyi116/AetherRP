@@ -1,9 +1,14 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
+import multer from 'multer';
 import {
+  AVATARS_DIR,
   DATA_DIR,
   db,
   getModelRouterConfig,
   getPhase2Config,
+  replaceDatabaseFileAndReopen,
   saveModelRouterConfig,
   savePhase2Config,
 } from '../db/database.js';
@@ -14,7 +19,7 @@ import {
   listPromptSpecsWithOverrides,
   saveCustomPromptOverrides,
 } from '../services/promptRegistry.js';
-import { buildDirectoryZipBuffer } from '../services/zipBackup.js';
+import { buildDirectoryZipBuffer, parseZipBuffer } from '../services/zipBackup.js';
 import { mapPresetRow } from './presets.js';
 import { mapRegexRow } from './regex.js';
 import { mapScriptRow } from '../services/scriptEngine.js';
@@ -378,5 +383,49 @@ configRouter.get('/backup-zip', (_req, res) => {
     res.send(zipBuf);
   } catch (err: any) {
     res.status(500).json({ error: err?.message || '生成全量数据备份压缩包失败' });
+  }
+});
+
+const backupUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 200 * 1024 * 1024 } });
+
+configRouter.post('/restore-zip', backupUpload.single('file'), (req, res) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: '请上传 .zip 格式的备份压缩包' });
+      return;
+    }
+    const entries = parseZipBuffer(req.file.buffer);
+    const sqliteEntry = entries.find((e) => {
+      const norm = e.name.replace(/^\/+/, '').toLowerCase();
+      return norm === 'data/rp.sqlite' || norm === 'rp.sqlite' || norm.endsWith('/rp.sqlite');
+    });
+    if (!sqliteEntry) {
+      res.status(400).json({ error: '压缩包中未找到 rp.sqlite 数据库文件，请确认是 AetherRP 导出的备份包' });
+      return;
+    }
+
+    // 1. Hot-replace SQLite database (auto-saves rp.sqlite.pre-restore.bak before replacing)
+    replaceDatabaseFileAndReopen(sqliteEntry.data);
+
+    // 2. Restore avatar files safely
+    fs.mkdirSync(AVATARS_DIR, { recursive: true });
+    let restoredAvatarsCount = 0;
+    for (const e of entries) {
+      const norm = e.name.replace(/^\/+/, '');
+      if (/(?:^|\/)avatars\/[^/]+$/i.test(norm)) {
+        const safeName = path.basename(norm);
+        if (!safeName || safeName === '.' || safeName === '..') continue;
+        fs.writeFileSync(path.join(AVATARS_DIR, safeName), e.data);
+        restoredAvatarsCount++;
+      }
+    }
+
+    res.json({
+      ok: true,
+      restoredAvatarsCount,
+      message: `备份恢复成功！已还原数据库与 ${restoredAvatarsCount} 个头像文件（原数据库已自动保留为 data/rp.sqlite.pre-restore.bak）。`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || '导入备份压缩包失败' });
   }
 });

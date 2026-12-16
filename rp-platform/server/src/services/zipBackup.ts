@@ -121,3 +121,70 @@ export function buildDirectoryZipBuffer(rootDir: string, rootFolderName = 'data'
 
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
+
+export interface ZipExtractedEntry {
+  name: string;
+  data: Buffer;
+}
+
+/**
+ * Pure-Node ZIP archive parser (supports STORED method 0 and DEFLATE method 8).
+ * Reads the Central Directory from EOCD so it handles both our own exports and standard OS/7-Zip archives.
+ */
+export function parseZipBuffer(buf: Buffer): ZipExtractedEntry[] {
+  // Locate End of Central Directory (EOCD) signature 0x06054b50 from the end
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minOffset; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error('无效的 ZIP 压缩包（未找到中央目录结束标记）');
+  }
+
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  const entries: ZipExtractedEntry[] = [];
+
+  let cursor = cdOffset;
+  for (let i = 0; i < totalEntries; i++) {
+    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error('ZIP 中央目录结构损坏');
+    }
+    const method = buf.readUInt16LE(cursor + 10);
+    const compressedSize = buf.readUInt32LE(cursor + 20);
+    const nameLen = buf.readUInt16LE(cursor + 28);
+    const extraLen = buf.readUInt16LE(cursor + 30);
+    const commentLen = buf.readUInt16LE(cursor + 32);
+    const localHeaderOffset = buf.readUInt32LE(cursor + 42);
+    const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8').replace(/\\/g, '/');
+    cursor += 46 + nameLen + extraLen + commentLen;
+
+    // Skip directory entries
+    if (name.endsWith('/')) continue;
+
+    if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error(`ZIP 条目「${name}」本地文件头损坏`);
+    }
+    const localNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const rawCompressed = buf.subarray(dataStart, dataStart + compressedSize);
+
+    let data: Buffer;
+    if (method === 0) {
+      data = Buffer.from(rawCompressed);
+    } else if (method === 8) {
+      data = zlib.inflateRawSync(rawCompressed);
+    } else {
+      throw new Error(`不支持的 ZIP 压缩方式 (${method})：${name}`);
+    }
+
+    entries.push({ name, data });
+  }
+
+  return entries;
+}

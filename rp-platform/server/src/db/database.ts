@@ -13,7 +13,7 @@ export const DB_PATH = path.join(DATA_DIR, 'rp.sqlite');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(AVATARS_DIR, { recursive: true });
 
-export const db = new DatabaseSync(DB_PATH);
+export let db = new DatabaseSync(DB_PATH);
 
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -286,27 +286,88 @@ function ensureColumn(table: string, column: string, definition: string) {
   }
 }
 
-ensureColumn('characters', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn('characters', 'card_meta', "TEXT NOT NULL DEFAULT '{}'");
-ensureColumn('personas', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn('chats', 'transport_mode', "TEXT NOT NULL DEFAULT 'standard'");
-ensureColumn('scripts', 'legacy_info', 'TEXT');
-ensureColumn('regex_rules', 'legacy_info', 'TEXT');
-ensureColumn('status_templates', 'legacy_info', 'TEXT');
-ensureColumn('plugins', 'legacy_info', 'TEXT');
-ensureColumn('lorebooks', 'tags', "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn('regex_rules', 'scope', "TEXT NOT NULL DEFAULT 'global'");
-ensureColumn('regex_rules', 'target_id', 'TEXT');
-ensureColumn('chat_director_state', 'live_outline', "TEXT NOT NULL DEFAULT '{}'");
-ensureColumn('chat_director_state', 'short_term_guidance', "TEXT NOT NULL DEFAULT ''");
-ensureColumn('chat_director_state', 'last_judge_note', "TEXT NOT NULL DEFAULT ''");
-ensureColumn('characters', 'anti_slop_whitelist', "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn('agent_sessions', 'pinned_preset_ids', "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn('memory_entities', 'known_by', "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn('status_templates', 'scope', "TEXT NOT NULL DEFAULT 'global'");
-ensureColumn('status_templates', 'target_id', 'TEXT');
-ensureColumn('plugins', 'scope', "TEXT NOT NULL DEFAULT 'global'");
-ensureColumn('plugins', 'target_id', 'TEXT');
+export function runDatabaseMigrations() {
+  ensureColumn('characters', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('characters', 'card_meta', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('personas', 'linked_lorebook_ids', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('chats', 'transport_mode', "TEXT NOT NULL DEFAULT 'standard'");
+  ensureColumn('scripts', 'legacy_info', 'TEXT');
+  ensureColumn('regex_rules', 'legacy_info', 'TEXT');
+  ensureColumn('status_templates', 'legacy_info', 'TEXT');
+  ensureColumn('plugins', 'legacy_info', 'TEXT');
+  ensureColumn('lorebooks', 'tags', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('regex_rules', 'scope', "TEXT NOT NULL DEFAULT 'global'");
+  ensureColumn('regex_rules', 'target_id', 'TEXT');
+  ensureColumn('chat_director_state', 'live_outline', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('chat_director_state', 'short_term_guidance', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('chat_director_state', 'last_judge_note', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('characters', 'anti_slop_whitelist', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('agent_sessions', 'pinned_preset_ids', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('memory_entities', 'known_by', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('status_templates', 'scope', "TEXT NOT NULL DEFAULT 'global'");
+  ensureColumn('status_templates', 'target_id', 'TEXT');
+  ensureColumn('plugins', 'scope', "TEXT NOT NULL DEFAULT 'global'");
+  ensureColumn('plugins', 'target_id', 'TEXT');
+}
+
+runDatabaseMigrations();
+
+/**
+ * Safely hot-replaces `rp.sqlite` from a backup buffer:
+ * 1. Validates SQLite header magic bytes
+ * 2. Flushes WAL and writes a safety copy (`rp.sqlite.pre-restore.bak`)
+ * 3. Closes current handle, removes stale `-wal`/`-shm`, writes new DB, reopens live ESM `db` binding & runs migrations
+ * 4. Rolls back automatically if opening or migrating the restored file fails
+ */
+export function replaceDatabaseFileAndReopen(newSqliteBuffer: Buffer): void {
+  const magic = newSqliteBuffer.subarray(0, 16).toString('utf8');
+  if (magic !== 'SQLite format 3\0') {
+    throw new Error('压缩包中的 rp.sqlite 不是有效的 SQLite 数据库文件');
+  }
+
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch {
+    // ignore
+  }
+
+  const safetyBak = path.join(DATA_DIR, 'rp.sqlite.pre-restore.bak');
+  try {
+    if (fs.existsSync(DB_PATH)) fs.copyFileSync(DB_PATH, safetyBak);
+  } catch {
+    // ignore
+  }
+
+  db.close();
+
+  try {
+    for (const suffix of ['-wal', '-shm']) {
+      const p = DB_PATH + suffix;
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
+    fs.writeFileSync(DB_PATH, newSqliteBuffer);
+    db = new DatabaseSync(DB_PATH);
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    runDatabaseMigrations();
+    seedDefaults();
+  } catch (err) {
+    // Roll back to pre-restore safety backup so the server stays healthy
+    try {
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+      if (fs.existsSync(safetyBak)) fs.copyFileSync(safetyBak, DB_PATH);
+      db = new DatabaseSync(DB_PATH);
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+      runDatabaseMigrations();
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+}
 
 export function seedDefaults(): void {
   const now = new Date().toISOString();

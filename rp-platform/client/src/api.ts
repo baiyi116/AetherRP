@@ -646,6 +646,14 @@ export const api = {
     }),
   getPromptsExportUrl: () => '/api/config/prompts/export',
   getBackupZipUrl: () => '/api/config/backup-zip',
+  restoreBackupZip: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ ok: boolean; restoredAvatarsCount: number; message: string }>('/api/config/restore-zip', {
+      method: 'POST',
+      body: fd,
+    });
+  },
   getChatBgStatus: (chatId: string) => req<ChatBgTaskStatus>(`/api/chats/${chatId}/bg-status`),
   getChatVariables: (chatId: string) => req<{ statData: Record<string, any> }>(`/api/chats/${chatId}/variables`),
   saveChatVariables: (chatId: string, statData: Record<string, any>) =>
