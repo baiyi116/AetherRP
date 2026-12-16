@@ -14,20 +14,47 @@ import {
   ChevronsUpDown,
   Sparkles,
   Sliders,
+  Star,
+  Filter,
+  Minus,
+  Users,
+  MessageSquare,
+  UserCheck,
 } from 'lucide-react';
-import type { Lorebook, LorebookEntry, Phase2Config } from '../types';
+import type { CharacterCard, ChatSession, Lorebook, LorebookEntry, Persona, Phase2Config } from '../types';
 import { api } from '../api';
 import { DeleteWithAssetsModal, type LinkedAssetsData } from './DeleteWithAssetsModal';
+import { TagPickerModal } from './TagPickerModal';
+import {
+  FAVORITE_TAG,
+  sortTagCountsWithFavoriteFirst,
+  sortTagsWithFavoriteFirst,
+} from '../utils/tagIntelligence';
+import { buildLorebookBindingMap, type LorebookCategory } from '../utils/lorebookClassifier';
 
 interface Props {
   lorebooks: Lorebook[];
+  characters: CharacterCard[];
+  personas: Persona[];
+  chats: ChatSession[];
   onRefresh: () => void;
 }
 
-export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
+export const LorebookManager: React.FC<Props> = ({
+  lorebooks,
+  characters,
+  personas,
+  chats,
+  onRefresh,
+}) => {
   const [selected, setSelected] = useState<Lorebook | null>(lorebooks[0] || null);
+  const [categoryTab, setCategoryTab] = useState<'all' | LorebookCategory>('general');
   const [bookSearch, setBookSearch] = useState('');
-  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [includedTags, setIncludedTags] = useState<string[]>([]);
+  const [excludedTags, setExcludedTags] = useState<string[]>([]);
+  const [tagMatchMode, setTagMatchMode] = useState<'AND' | 'OR'>('AND');
+  const [onlyUntagged, setOnlyUntagged] = useState(false);
+  const [showTagPicker, setShowTagPicker] = useState(false);
   const [tagInput, setTagInput] = useState('');
 
   const [entrySearch, setEntrySearch] = useState('');
@@ -85,6 +112,20 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
     }
   };
 
+  const bindingMap = useMemo(
+    () => buildLorebookBindingMap(lorebooks, characters, personas, chats),
+    [lorebooks, characters, personas, chats]
+  );
+
+  const categoryCounts = useMemo(() => {
+    const counts = { all: lorebooks.length, general: 0, character: 0, chat_crystallized: 0 };
+    for (const lb of lorebooks) {
+      const cat = bindingMap.get(lb.id)?.category || 'general';
+      counts[cat]++;
+    }
+    return counts;
+  }, [lorebooks, bindingMap]);
+
   const allTags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const lb of lorebooks) {
@@ -93,21 +134,73 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
         if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
       }
     }
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    return sortTagCountsWithFavoriteFirst(Array.from(counts.entries()), 'count');
   }, [lorebooks]);
 
   const filteredBooks = useMemo(() => {
     const q = bookSearch.trim().toLowerCase();
-    return lorebooks.filter((lb) => {
-      if (activeTag && !(lb.tags || []).includes(activeTag)) return false;
+    const list = lorebooks.filter((lb) => {
+      const meta = bindingMap.get(lb.id);
+      if (categoryTab !== 'all' && meta?.category !== categoryTab) return false;
+      const tags = lb.tags || [];
+      if (onlyUntagged && tags.length > 0) return false;
+      if (!onlyUntagged) {
+        if (excludedTags.length > 0 && excludedTags.some((t) => tags.includes(t))) return false;
+        if (includedTags.length > 0) {
+          if (tagMatchMode === 'AND') {
+            if (!includedTags.every((t) => tags.includes(t))) return false;
+          } else {
+            if (!includedTags.some((t) => tags.includes(t))) return false;
+          }
+        }
+      }
       if (!q) return true;
+      const boundText = [
+        ...(meta?.boundCharacters.map((c) => c.name) || []),
+        ...(meta?.boundPersonas.map((p) => p.name) || []),
+        ...(meta?.boundChats.map((ch) => `${ch.title} ${ch.characterName}`) || []),
+      ]
+        .join(' ')
+        .toLowerCase();
       return (
         lb.name.toLowerCase().includes(q) ||
         lb.description.toLowerCase().includes(q) ||
-        (lb.tags || []).some((t) => t.toLowerCase().includes(q))
+        tags.some((t) => t.toLowerCase().includes(q)) ||
+        boundText.includes(q)
       );
     });
-  }, [lorebooks, bookSearch, activeTag]);
+
+    return [...list].sort((a, b) => {
+      const aFav = (a.tags || []).includes(FAVORITE_TAG) ? 1 : 0;
+      const bFav = (b.tags || []).includes(FAVORITE_TAG) ? 1 : 0;
+      if (aFav !== bFav) return bFav - aFav;
+      if (a.enabledGlobal !== b.enabledGlobal) return Number(b.enabledGlobal) - Number(a.enabledGlobal);
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    });
+  }, [lorebooks, bindingMap, categoryTab, bookSearch, includedTags, excludedTags, tagMatchMode, onlyUntagged]);
+
+  const handleToggleFavoriteBook = async (lb: Lorebook) => {
+    const cur = lb.tags || [];
+    const next = cur.includes(FAVORITE_TAG)
+      ? cur.filter((t) => t !== FAVORITE_TAG)
+      : sortTagsWithFavoriteFirst([FAVORITE_TAG, ...cur]);
+    const updated = await api.updateLorebook(lb.id, { tags: next });
+    if (selected?.id === lb.id) setSelected(updated);
+    onRefresh();
+  };
+
+  const handleQuickToggleGlobal = async (lb: Lorebook) => {
+    const updated = await api.updateLorebook(lb.id, { enabledGlobal: !lb.enabledGlobal });
+    if (selected?.id === lb.id) setSelected(updated);
+    onRefresh();
+    setMsg(updated.enabledGlobal ? `已设为全局启用：「${updated.name}」` : `已取消全局启用：「${updated.name}」`);
+  };
+
+  const toggleQuickTag = (tag: string) => {
+    setOnlyUntagged(false);
+    setExcludedTags((prev) => prev.filter((t) => t !== tag));
+    setIncludedTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  };
 
   const handleImport = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -241,11 +334,11 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
 
   return (
     <div className="h-full flex flex-col lg:flex-row bg-zinc-950">
-      {/* Left Lorebook list with search & tags */}
-      <div className="w-full lg:w-84 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 flex flex-col gap-3 overflow-y-auto">
-        <div className="flex items-center justify-between">
+      {/* Left Lorebook list with 3-category auto tabs, search & tags */}
+      <div className="w-full lg:w-[370px] max-h-[42dvh] lg:max-h-none shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3.5 flex flex-col gap-2.5 overflow-hidden">
+        <div className="flex items-center justify-between shrink-0">
           <h2 className="text-sm font-semibold text-zinc-100">
-            世界书 ({filteredBooks.length}/{lorebooks.length})
+            世界书库 ({filteredBooks.length}/{lorebooks.length})
           </h2>
           <button
             onClick={handleCreateBook}
@@ -253,6 +346,31 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
           >
             <Plus className="w-3.5 h-3.5" /> 新建
           </button>
+        </div>
+
+        {/* 4-Tab Auto Classification Bar */}
+        <div className="grid grid-cols-4 gap-1 shrink-0 text-[11px]">
+          {(
+            [
+              ['general', '通用/全局', categoryCounts.general],
+              ['character', '角色绑定', categoryCounts.character],
+              ['chat_crystallized', '对话沉淀', categoryCounts.chat_crystallized],
+              ['all', '全部', categoryCounts.all],
+            ] as const
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              onClick={() => setCategoryTab(key)}
+              className={`py-1.5 px-1 rounded-lg border text-center transition-colors truncate ${
+                categoryTab === key
+                  ? 'bg-violet-600/25 border-violet-500/60 text-violet-100 font-medium'
+                  : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+              }`}
+              title={`${label} (${count})`}
+            >
+              {label} <span className="opacity-70">{count}</span>
+            </button>
+          ))}
         </div>
 
         <label
@@ -266,95 +384,213 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
             setDragging(false);
             handleImport(e.dataTransfer.files);
           }}
-          className={`flex flex-col items-center justify-center gap-1.5 p-3.5 border-2 border-dashed rounded-xl cursor-pointer transition-colors ${
+          className={`shrink-0 flex items-center justify-center gap-2 py-2 px-3 border border-dashed rounded-xl cursor-pointer transition-colors ${
             dragging ? 'border-violet-400 bg-violet-950/40' : 'border-zinc-700 hover:border-violet-500 bg-zinc-900/50'
           }`}
         >
-          <Upload className="w-4 h-4 text-violet-400" />
-          <span className="text-xs text-zinc-200 font-medium">拖拽或点击导入 ST 世界书 JSON</span>
+          <Upload className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+          <span className="text-xs text-zinc-200 font-medium truncate">拖拽或点击导入 ST 世界书 JSON</span>
           <input type="file" accept=".json" multiple className="hidden" onChange={(e) => handleImport(e.target.files)} />
         </label>
 
-        {/* Search books */}
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+        {/* Search books (matches name, tags, and live bound character/persona/chat names!) */}
+        <div className="relative shrink-0">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             value={bookSearch}
             onChange={(e) => setBookSearch(e.target.value)}
-            placeholder="搜索世界书名称或标签..."
-            className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-8 pr-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-violet-500"
+            placeholder="搜索书名、标签、绑定角色或对话名..."
+            className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-violet-500"
           />
         </div>
 
-        {/* Book Tag Filter */}
-        {allTags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
-            {activeTag && (
-              <button
-                onClick={() => setActiveTag(null)}
-                className="text-[11px] px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30"
-              >
-                清除筛选
-              </button>
-            )}
-            {allTags.map(([tag, count]) => (
-              <button
-                key={tag}
-                onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-                className={`text-[11px] px-2 py-0.5 rounded-md border transition-colors ${
-                  activeTag === tag
-                    ? 'bg-violet-600 border-violet-500 text-white'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                #{tag} <span className="opacity-60">{count}</span>
-              </button>
-            ))}
+        {/* Compact Single-Row Scrollable Tag Filter + Modal Trigger */}
+        <div className="shrink-0 space-y-1">
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+              {allTags.slice(0, 12).map(([tag, count]) => {
+                const isFav = tag === FAVORITE_TAG;
+                const isInc = includedTags.includes(tag);
+                const isExc = excludedTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    onClick={() => toggleQuickTag(tag)}
+                    className={`shrink-0 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border transition-colors ${
+                      isInc
+                        ? isFav
+                          ? 'bg-amber-500/30 border-amber-400 text-amber-100'
+                          : 'bg-violet-600 border-violet-500 text-white'
+                        : isExc
+                        ? 'bg-rose-950/70 border-rose-500/60 text-rose-200 line-through'
+                        : isFav
+                        ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {isFav && <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />}
+                    {isExc && <Minus className="w-2.5 h-2.5 text-rose-400" />}
+                    <span>{isFav ? FAVORITE_TAG : `#${tag}`}</span>
+                    <span className="opacity-60">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              onClick={() => setShowTagPicker(true)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] ${
+                includedTags.length > 0 || excludedTags.length > 0 || onlyUntagged
+                  ? 'bg-violet-600/25 border-violet-500/60 text-violet-200'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+              }`}
+              title="打开全部标签筛选弹窗"
+            >
+              <Filter className="w-3 h-3 text-violet-400" /> 全部
+            </button>
           </div>
-        )}
+          {(includedTags.length > 0 || excludedTags.length > 0 || onlyUntagged) && (
+            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+              {onlyUntagged && <span className="px-1.5 py-0.5 rounded bg-amber-600/25 text-amber-200">仅无标签</span>}
+              {includedTags.map((t) => (
+                <span key={t} className="px-1.5 py-0.5 rounded bg-violet-600/30 text-violet-200">
+                  +{t}
+                </span>
+              ))}
+              {excludedTags.map((t) => (
+                <span key={t} className="px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-200">
+                  -{t}
+                </span>
+              ))}
+              <button
+                onClick={() => {
+                  setIncludedTags([]);
+                  setExcludedTags([]);
+                  setOnlyUntagged(false);
+                }}
+                className="text-zinc-400 hover:text-white underline ml-1"
+              >
+                清空
+              </button>
+            </div>
+          )}
+        </div>
 
         {msg && (
-          <div className="text-xs px-3 py-2 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-200">
-            {msg}
+          <div className="shrink-0 text-xs px-2.5 py-1.5 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-200 flex items-center justify-between gap-2">
+            <span className="truncate">{msg}</span>
+            <button onClick={() => setMsg(null)} className="text-violet-300 hover:text-white shrink-0">
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
-        <div className="space-y-2 flex-1 overflow-y-auto">
-          {filteredBooks.map((lb) => (
-            <div
-              key={lb.id}
-              onClick={() => {
-                setSelected(lb);
-                setEntrySearch('');
-              }}
-              className={`p-3 rounded-xl border cursor-pointer ${
-                selected?.id === lb.id
-                  ? 'bg-violet-600/15 border-violet-500/40'
-                  : 'bg-zinc-900/50 border-zinc-800 hover:bg-zinc-900'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-100 truncate">{lb.name}</span>
-                {lb.enabledGlobal && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
-                    全局
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-zinc-400 mt-1">
-                {lb.entries.filter((e) => e.enabled).length} / {lb.entries.length} 条目启用
-              </div>
-              {(lb.tags || []).length > 0 && (
-                <div className="flex flex-wrap gap-1 mt-1.5">
-                  {lb.tags.slice(0, 3).map((t) => (
-                    <span key={t} className="text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400">
-                      #{t}
-                    </span>
-                  ))}
+        {/* Compact High-Density Lorebook List */}
+        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
+          {filteredBooks.length === 0 ? (
+            <div className="text-center py-10 text-xs text-zinc-500">当前分类下暂无匹配的世界书</div>
+          ) : (
+            filteredBooks.map((lb) => {
+              const meta = bindingMap.get(lb.id);
+              const isFav = (lb.tags || []).includes(FAVORITE_TAG);
+              const enabledCount = lb.entries.filter((e) => e.enabled).length;
+              return (
+                <div
+                  key={lb.id}
+                  onClick={() => {
+                    setSelected(lb);
+                    setEntrySearch('');
+                  }}
+                  className={`group px-2.5 py-2 rounded-xl border cursor-pointer transition-colors ${
+                    selected?.id === lb.id
+                      ? 'bg-violet-600/15 border-violet-500/50'
+                      : 'bg-zinc-900/50 border-zinc-800/80 hover:bg-zinc-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-semibold text-zinc-100 truncate">{lb.name}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] text-zinc-500">
+                        {enabledCount}/{lb.entries.length}
+                      </span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFavoriteBook(lb);
+                        }}
+                        className={`p-1 rounded transition-colors ${
+                          isFav
+                            ? 'text-amber-400'
+                            : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-amber-300'
+                        }`}
+                        title={isFav ? '取消收藏' : '收藏并置顶'}
+                      >
+                        <Star className={`w-3 h-3 ${isFav ? 'fill-amber-400' : ''}`} />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleQuickToggleGlobal(lb);
+                        }}
+                        className={`p-1 rounded transition-colors ${
+                          lb.enabledGlobal
+                            ? 'text-emerald-400 bg-emerald-500/15'
+                            : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-emerald-300 hover:bg-zinc-800'
+                        }`}
+                        title={lb.enabledGlobal ? '已全局启用（点击关闭）' : '设为全局启用'}
+                      >
+                        <Globe className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Dynamic Binding Badges (auto-update when character/chat is renamed!) */}
+                  <div className="flex flex-wrap items-center gap-1 mt-1">
+                    {lb.enabledGlobal && (
+                      <span className="text-[10px] px-1.5 py-0 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                        全局启用
+                      </span>
+                    )}
+                    {meta?.boundCharacters.slice(0, 2).map((c) => (
+                      <span
+                        key={c.id}
+                        className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 max-w-[160px] truncate"
+                        title={`绑定角色卡：${c.name}`}
+                      >
+                        <Users className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{c.name}</span>
+                      </span>
+                    ))}
+                    {(meta?.boundCharacters.length || 0) > 2 && (
+                      <span className="text-[10px] text-indigo-400">+{(meta?.boundCharacters.length || 0) - 2} 角色</span>
+                    )}
+                    {meta?.boundPersonas.slice(0, 1).map((p) => (
+                      <span
+                        key={p.id}
+                        className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 max-w-[140px] truncate"
+                        title={`绑定用户人设：${p.name}`}
+                      >
+                        <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{p.name}</span>
+                      </span>
+                    ))}
+                    {meta?.boundChats.slice(0, 1).map((ch) => (
+                      <span
+                        key={ch.id}
+                        className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 max-w-[200px] truncate"
+                        title={`所属对话：${ch.title}（${ch.characterName}）`}
+                      >
+                        <MessageSquare className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{ch.title}</span>
+                      </span>
+                    ))}
+                    {meta?.isUnmounted && (
+                      <span className="text-[10px] px-1.5 py-0 rounded bg-zinc-800/80 text-zinc-500">未挂载</span>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+              );
+            })
+          )}
         </div>
       </div>
 
@@ -500,8 +736,42 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
                   placeholder="世界书名称..."
                   className="w-full text-base font-bold text-zinc-100 bg-transparent border-b border-zinc-800 focus:border-violet-500 focus:outline-none pb-0.5"
                 />
-                <div className="text-xs text-zinc-400 mt-1">
-                  已生成目录简介：{selected.entries.filter((e) => e.summary?.trim()).length} / {selected.entries.length} 条
+                <div className="text-xs text-zinc-400 mt-1 flex flex-wrap items-center gap-2">
+                  <span>
+                    已生成目录简介：{selected.entries.filter((e) => e.summary?.trim()).length} / {selected.entries.length} 条
+                  </span>
+                  {(() => {
+                    const meta = bindingMap.get(selected.id);
+                    if (!meta) return null;
+                    return (
+                      <>
+                        {meta.boundCharacters.map((c) => (
+                          <span
+                            key={c.id}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[11px]"
+                          >
+                            <Users className="w-3 h-3" /> 角色：{c.name}
+                          </span>
+                        ))}
+                        {meta.boundPersonas.map((p) => (
+                          <span
+                            key={p.id}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px]"
+                          >
+                            <UserCheck className="w-3 h-3" /> 人设：{p.name}
+                          </span>
+                        ))}
+                        {meta.boundChats.map((ch) => (
+                          <span
+                            key={ch.id}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px]"
+                          >
+                            <MessageSquare className="w-3 h-3" /> 对话：{ch.title}（{ch.characterName}）
+                          </span>
+                        ))}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -748,6 +1018,25 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
         )}
         </div>
       </div>
+
+      {showTagPicker && (
+        <TagPickerModal
+          mode="filter"
+          title="筛选世界书标签"
+          allTags={allTags}
+          includedTags={includedTags}
+          excludedTags={excludedTags}
+          matchMode={tagMatchMode}
+          onlyUntagged={onlyUntagged}
+          onChangeFilter={(next) => {
+            setIncludedTags(next.includedTags);
+            setExcludedTags(next.excludedTags);
+            setTagMatchMode(next.matchMode);
+            setOnlyUntagged(next.onlyUntagged);
+          }}
+          onClose={() => setShowTagPicker(false)}
+        />
+      )}
 
       {deleteTarget && (
         <DeleteWithAssetsModal

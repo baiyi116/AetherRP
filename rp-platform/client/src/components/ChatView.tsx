@@ -206,6 +206,8 @@ export const ChatView: React.FC<Props> = ({
   const [inspectorData, setInspectorData] = useState<AssembledPromptResult | null>(null);
   const [inspectorLoading, setInspectorLoading] = useState(false);
   const [showLbPicker, setShowLbPicker] = useState(false);
+  const [lbPickerQuery, setLbPickerQuery] = useState('');
+  const [showOtherCharLbs, setShowOtherCharLbs] = useState(false);
   const [rightPanel, setRightPanel] = useState<string>('none');
   const [activeToolbarPluginId, setActiveToolbarPluginId] = useState<string | null>(null);
   const [pluginToast, setPluginToast] = useState<string | null>(null);
@@ -972,36 +974,80 @@ export const ChatView: React.FC<Props> = ({
                         <span className="text-[10px] text-zinc-400">{showLbPicker ? '收起' : '展开'}</span>
                       </button>
                       {showLbPicker && (
-                        <div className="mt-1.5 max-h-40 overflow-y-auto bg-zinc-950 border border-zinc-800 rounded-lg p-1.5 space-y-1">
-                          {lorebooks.length === 0 ? (
-                            <div className="text-xs text-zinc-500 px-2 py-2 text-center">暂无世界书</div>
-                          ) : (
-                            lorebooks.map((lb) => {
-                              const isGlobal = lb.enabledGlobal;
-                              const isChar = charBoundSet.has(lb.id);
-                              const isPersona = personaBoundSet.has(lb.id);
-                              const isLocked = isGlobal || isChar || isPersona;
-                              const checked = isLocked || chat.activeLorebookIds.includes(lb.id);
+                        <div className="mt-1.5 bg-zinc-950 border border-zinc-800 rounded-lg p-1.5 space-y-1.5">
+                          <input
+                            value={lbPickerQuery}
+                            onChange={(e) => setLbPickerQuery(e.target.value)}
+                            placeholder="搜索世界书..."
+                            className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500"
+                          />
+                          <div className="max-h-44 overflow-y-auto space-y-1">
+                            {lorebooks.length === 0 ? (
+                              <div className="text-xs text-zinc-500 px-2 py-2 text-center">暂无世界书</div>
+                            ) : (() => {
+                              const otherCharLbIds = new Set<string>();
+                              for (const oc of characters) {
+                                if (oc.id === character.id) continue;
+                                for (const id of oc.linkedLorebookIds || []) otherCharLbIds.add(id);
+                                if (oc.linkedLorebookId) otherCharLbIds.add(oc.linkedLorebookId);
+                              }
+                              const q = lbPickerQuery.trim().toLowerCase();
+                              const matched = lorebooks.filter((lb) => !q || lb.name.toLowerCase().includes(q));
+                              const primaryBooks = matched.filter((lb) => {
+                                const isRelevant =
+                                  lb.enabledGlobal ||
+                                  charBoundSet.has(lb.id) ||
+                                  personaBoundSet.has(lb.id) ||
+                                  chat.activeLorebookIds.includes(lb.id);
+                                return isRelevant || !otherCharLbIds.has(lb.id);
+                              });
+                              const otherCharBooks = matched.filter((lb) => !primaryBooks.includes(lb));
+
+                              const renderLbRow = (lb: Lorebook) => {
+                                const isGlobal = lb.enabledGlobal;
+                                const isChar = charBoundSet.has(lb.id);
+                                const isPersona = personaBoundSet.has(lb.id);
+                                const isLocked = isGlobal || isChar || isPersona;
+                                const checked = isLocked || chat.activeLorebookIds.includes(lb.id);
+                                return (
+                                  <label
+                                    key={lb.id}
+                                    className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-zinc-800 cursor-pointer text-xs text-zinc-200"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={isLocked}
+                                      onChange={() => toggleChatLorebook(lb.id)}
+                                      className="accent-violet-500"
+                                    />
+                                    <span className="truncate flex-1">{lb.name}</span>
+                                    {isGlobal && <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">全局</span>}
+                                    {isChar && <span className="text-[10px] px-1 rounded bg-indigo-500/20 text-indigo-300">本卡</span>}
+                                    {isPersona && <span className="text-[10px] px-1 rounded bg-sky-500/20 text-sky-300">人设</span>}
+                                  </label>
+                                );
+                              };
+
                               return (
-                                <label
-                                  key={lb.id}
-                                  className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-zinc-800 cursor-pointer text-xs text-zinc-200"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    disabled={isLocked}
-                                    onChange={() => toggleChatLorebook(lb.id)}
-                                    className="accent-violet-500"
-                                  />
-                                  <span className="truncate flex-1">{lb.name}</span>
-                                  {isGlobal && <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">全局</span>}
-                                  {isChar && <span className="text-[10px] px-1 rounded bg-indigo-500/20 text-indigo-300">角色</span>}
-                                  {isPersona && <span className="text-[10px] px-1 rounded bg-sky-500/20 text-sky-300">人设</span>}
-                                </label>
+                                <>
+                                  {primaryBooks.map(renderLbRow)}
+                                  {otherCharBooks.length > 0 && (
+                                    <div className="pt-1 border-t border-zinc-800/80">
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowOtherCharLbs((v) => !v)}
+                                        className="w-full text-left px-1.5 py-1 text-[10px] text-zinc-500 hover:text-zinc-300"
+                                      >
+                                        {showOtherCharLbs ? '▾ 收起' : '▸ 展开'}其他角色专属世界书 ({otherCharBooks.length})
+                                      </button>
+                                      {showOtherCharLbs && otherCharBooks.map(renderLbRow)}
+                                    </div>
+                                  )}
+                                </>
                               );
-                            })
-                          )}
+                            })()}
+                          </div>
                         </div>
                       )}
                     </div>

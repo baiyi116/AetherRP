@@ -277,7 +277,17 @@ export default function App() {
         />
       );
     }
-    if (tab === 'lorebooks') return <LorebookManager lorebooks={lorebooks} onRefresh={loadAll} />;
+    if (tab === 'lorebooks') {
+      return (
+        <LorebookManager
+          lorebooks={lorebooks}
+          characters={characters}
+          personas={personas}
+          chats={chats}
+          onRefresh={loadAll}
+        />
+      );
+    }
     if (tab === 'presets') return <PresetManager presets={presets} onRefresh={loadAll} />;
     if (tab === 'scripts') {
       return (

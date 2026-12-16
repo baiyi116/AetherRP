@@ -1459,6 +1459,7 @@ export const CharacterManager: React.FC<Props> = ({
             <LorebookBinder
               title="绑定到此角色卡的世界书"
               lorebooks={lorebooks}
+              characters={characters}
               selectedIds={selected.linkedLorebookIds || []}
               onChange={(nextIds) =>
                 setSelected({
