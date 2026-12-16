@@ -20,6 +20,11 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Maximize2,
+  Minimize2,
+  ArrowLeft,
 } from 'lucide-react';
 import type {
   CharacterCard,
@@ -78,12 +83,32 @@ export default function App() {
       return false;
     }
   });
+  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aetherrp_right_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [overlayExpanded, setOverlayExpanded] = useState<boolean>(false);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
       try {
         localStorage.setItem('aetherrp_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleRightSidebar = () => {
+    setRightSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('aetherrp_right_sidebar_collapsed', next ? '1' : '0');
       } catch {
         // ignore
       }
@@ -178,16 +203,13 @@ export default function App() {
     );
   }, [themeConfig, activeCharacter?.id, nav, isMobileLayout]);
 
-  const navGroups: Array<{
+  const leftNavGroups: Array<{
     group: string;
     items: Array<{ id: NavTab; label: string; icon: any }>;
   }> = [
     {
       group: '创作游玩',
-      items: [
-        { id: 'chat', label: '对话空间', icon: MessageSquare },
-        { id: 'agent', label: 'Agent 管家', icon: Bot },
-      ],
+      items: [{ id: 'chat', label: '对话空间', icon: MessageSquare }],
     },
     {
       group: '资产库',
@@ -197,32 +219,126 @@ export default function App() {
         { id: 'presets', label: `预设编排 (${presets.length})`, icon: Sliders },
       ],
     },
-    {
-      group: '框架与系统',
-      items: [
-        { id: 'theme', label: '外观主题 & CSS', icon: Palette },
-        {
-          id: 'scripts',
-          label: scriptsMuted ? `脚本 (${scripts.length} · 静音)` : `脚本管理 (${scripts.length})`,
-          icon: Code2,
-        },
-        {
-          id: 'plugins',
-          label: `扩展插件 (${plugins.filter((p) => p.enabled).length}/${plugins.length})`,
-          icon: Puzzle,
-        },
-        { id: 'logs', label: '运行日志 & 诊断', icon: Terminal },
-        { id: 'settings', label: '模型路由 & 设置', icon: Settings },
-      ],
-    },
   ];
 
-  const showSidebar = isMobileLayout ? mobileDrawerOpen : !sidebarCollapsed;
-  const activeNavLabel =
-    navGroups.flatMap((g) => g.items).find((i) => i.id === nav)?.label || 'AetherRP';
+  const rightNavGroup: {
+    group: string;
+    items: Array<{ id: NavTab; label: string; icon: any }>;
+  } = {
+    group: '系统与框架',
+    items: [
+      { id: 'agent', label: 'Agent 管家', icon: Bot },
+      {
+        id: 'scripts',
+        label: scriptsMuted ? `脚本 (${scripts.length} · 静音)` : `脚本管理 (${scripts.length})`,
+        icon: Code2,
+      },
+      {
+        id: 'plugins',
+        label: `扩展插件 (${plugins.filter((p) => p.enabled).length}/${plugins.length})`,
+        icon: Puzzle,
+      },
+      { id: 'theme', label: '外观主题 & CSS', icon: Palette },
+      { id: 'logs', label: '运行日志 & 诊断', icon: Terminal },
+      { id: 'settings', label: '模型路由 & 设置', icon: Settings },
+    ],
+  };
+
+  const allNavGroups = [...leftNavGroups, rightNavGroup];
+  const visibleLeftGroups = isMobileLayout ? allNavGroups : leftNavGroups;
+
+  const showLeftSidebar = isMobileLayout ? mobileDrawerOpen : !sidebarCollapsed;
+  const showRightSidebar = !isMobileLayout && !rightSidebarCollapsed;
+  const activeNavMeta = allNavGroups.flatMap((g) => g.items).find((i) => i.id === nav);
+  const activeNavLabel = activeNavMeta?.label || 'AetherRP';
+
+  useEffect(() => {
+    if (isMobileLayout || nav === 'chat') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      setNav('chat');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileLayout, nav]);
+
+  const renderPanelContent = (tab: NavTab) => {
+    if (tab === 'characters') {
+      return (
+        <CharacterManager
+          characters={characters}
+          lorebooks={lorebooks}
+          onRefresh={loadAll}
+          onStartChat={handleStartChat}
+        />
+      );
+    }
+    if (tab === 'lorebooks') return <LorebookManager lorebooks={lorebooks} onRefresh={loadAll} />;
+    if (tab === 'presets') return <PresetManager presets={presets} onRefresh={loadAll} />;
+    if (tab === 'scripts') {
+      return (
+        <ScriptsManager
+          scripts={scripts}
+          characters={characters}
+          presets={presets}
+          globalMuted={scriptsMuted}
+          onToggleGlobalMute={handleToggleScriptsMuted}
+          onScriptsChanged={loadAll}
+        />
+      );
+    }
+    if (tab === 'plugins') {
+      return (
+        <PluginsManager
+          plugins={plugins}
+          characters={characters}
+          presets={presets}
+          onPluginsChanged={loadAll}
+        />
+      );
+    }
+    if (tab === 'agent') {
+      return (
+        <AgentPanel
+          characters={characters}
+          lorebooks={lorebooks}
+          presets={presets}
+          onPlatformMutated={loadAll}
+        />
+      );
+    }
+    if (tab === 'theme' && themeConfig) {
+      return (
+        <ThemeStudio
+          themeConfig={themeConfig}
+          characters={characters}
+          isMobileLayout={isMobileLayout}
+          onThemeConfigChanged={(next) => setThemeConfig(next)}
+        />
+      );
+    }
+    if (tab === 'logs') return <LogsPanel />;
+    if (tab === 'settings' && routerConfig) {
+      return (
+        <SettingsPanel
+          routerConfig={routerConfig}
+          personas={personas}
+          lorebooks={lorebooks}
+          presets={presets}
+          characters={characters}
+          regexRules={regexRules}
+          onRouterSaved={(saved) => setRouterConfig(saved)}
+          onRefreshAll={loadAll}
+        />
+      );
+    }
+    return null;
+  };
 
   return (
-    <div className="h-[100dvh] w-screen flex bg-zinc-950 text-zinc-100 overflow-hidden">
+    <div className="h-[100dvh] w-screen relative flex bg-zinc-950 text-zinc-100 overflow-hidden">
       {/* Mobile Drawer Backdrop */}
       {isMobileLayout && mobileDrawerOpen && (
         <div
@@ -231,13 +347,13 @@ export default function App() {
         />
       )}
 
-      {/* Left Navigation + Chats Sidebar (Desktop collapsible / Mobile slide-over drawer) */}
-      {showSidebar && (
+      {/* Left Fixed Collapsible Sidebar (Desktop fixed overlay / Mobile slide-over drawer) */}
+      {showLeftSidebar && (
         <aside
           className={
             isMobileLayout
               ? 'fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-zinc-800 bg-zinc-900 shadow-2xl flex flex-col'
-              : 'w-64 shrink-0 border-r border-zinc-800/80 bg-zinc-900/60 flex flex-col'
+              : 'fixed inset-y-0 left-0 z-30 w-64 border-r border-zinc-800/80 bg-zinc-900/90 backdrop-blur-md shadow-2xl flex flex-col'
           }
         >
           <div className="px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between gap-2">
@@ -253,15 +369,15 @@ export default function App() {
             <button
               onClick={() => (isMobileLayout ? setMobileDrawerOpen(false) : toggleSidebar())}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
-              title={isMobileLayout ? '关闭导航抽屉' : '收起左侧边栏（扩大阅读空间）'}
+              title={isMobileLayout ? '关闭导航抽屉' : '收起左侧边栏'}
             >
               {isMobileLayout ? <X className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </button>
           </div>
 
-          {/* Grouped Main Nav */}
+          {/* Left Nav Groups */}
           <nav className="p-2.5 space-y-3 border-b border-zinc-800/80 overflow-y-auto max-h-[54vh]">
-            {navGroups.map((g) => (
+            {visibleLeftGroups.map((g) => (
               <div key={g.group} className="space-y-0.5">
                 <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                   {g.group}
@@ -411,8 +527,84 @@ export default function App() {
       </aside>
       )}
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 h-full relative flex flex-col overflow-hidden">
+      {/* Desktop Left Edge Expand Button */}
+      {!isMobileLayout && sidebarCollapsed && (
+        <button
+          onClick={toggleSidebar}
+          className="fixed top-3 left-3 z-30 p-2 rounded-xl bg-zinc-900/90 hover:bg-indigo-600 border border-zinc-700/80 text-zinc-200 hover:text-white shadow-lg transition"
+          title="展开左侧栏（创作游玩 / 资产库 / 最近对话）"
+        >
+          <PanelLeftOpen className="w-4 h-4" />
+        </button>
+      )}
+
+      {/* Desktop Right Fixed Collapsible Sidebar (System & Framework) */}
+      {showRightSidebar && (
+        <aside className="fixed inset-y-0 right-0 z-30 w-60 border-l border-zinc-800/80 bg-zinc-900/90 backdrop-blur-md shadow-2xl flex flex-col">
+          <div className="px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold tracking-wide text-zinc-100 truncate">{rightNavGroup.group}</div>
+              <div className="text-[10px] text-zinc-500 truncate">管理面板覆盖展开，不打断对话</div>
+            </div>
+            <button
+              onClick={toggleRightSidebar}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition shrink-0"
+              title="收起右侧边栏"
+            >
+              <PanelRightClose className="w-4 h-4" />
+            </button>
+          </div>
+          <nav className="p-2.5 space-y-1 flex-1 overflow-y-auto">
+            {rightNavGroup.items.map((item) => {
+              const Icon = item.icon;
+              const active = nav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setNav(active ? 'chat' : item.id)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                    active ? 'bg-indigo-600 text-white' : 'text-zinc-300 hover:bg-zinc-800/80'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          {nav !== 'chat' && (
+            <div className="p-2.5 border-t border-zinc-800/80">
+              <button
+                onClick={() => setNav('chat')}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-zinc-100 transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                返回对话空间
+              </button>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Desktop Right Edge Expand Button */}
+      {!isMobileLayout && rightSidebarCollapsed && (
+        <button
+          onClick={toggleRightSidebar}
+          className="fixed top-3 right-3 z-30 p-2 rounded-xl bg-zinc-900/90 hover:bg-indigo-600 border border-zinc-700/80 text-zinc-200 hover:text-white shadow-lg transition"
+          title="展开右侧栏（系统与框架）"
+        >
+          <PanelRightOpen className="w-4 h-4" />
+        </button>
+      )}
+
+      {/* Main Centered Content Stage (Fixed horizontally in center on desktop; immune to sidebar collapse) */}
+      <main
+        className={
+          isMobileLayout
+            ? 'flex-1 min-w-0 h-full relative flex flex-col overflow-hidden'
+            : 'w-full max-w-[1040px] mx-auto h-full relative flex flex-col overflow-hidden border-x border-zinc-800/60 bg-zinc-950 shadow-2xl'
+        }
+      >
         {isMobileLayout && !(nav === 'chat' && activeChat && activeCharacter) && (
           <div className="shrink-0 flex items-center gap-2.5 px-3 py-2.5 border-b border-zinc-800/80 bg-zinc-900/80 backdrop-blur">
             <button
@@ -425,145 +617,123 @@ export default function App() {
             <span className="text-sm font-semibold text-zinc-100 truncate">{activeNavLabel}</span>
           </div>
         )}
-        {!isMobileLayout && sidebarCollapsed && nav !== 'chat' && (
-          <button
-            onClick={toggleSidebar}
-            className="fixed top-3 left-3 z-40 p-2 rounded-xl bg-zinc-900/90 hover:bg-indigo-600 border border-zinc-700 text-zinc-200 hover:text-white shadow-lg transition"
-            title="展开左侧边栏"
-          >
-            <PanelLeftOpen className="w-4 h-4" />
-          </button>
-        )}
-        <div className="flex-1 min-h-0 min-w-0">
-        {nav === 'chat' && activeChat && activeCharacter && (
-          <ChatView
-            chat={activeChat}
-            character={activeCharacter}
-            characters={characters}
-            messages={messages}
-            presets={presets}
-            personas={personas}
-            lorebooks={lorebooks}
-            regexRules={regexRules}
-            quickReplies={quickReplies}
-            isMobileLayout={isMobileLayout}
-            sidebarCollapsed={isMobileLayout ? true : sidebarCollapsed}
-            onToggleSidebar={isMobileLayout ? () => setMobileDrawerOpen(true) : toggleSidebar}
-            onQuickRepliesChange={setQuickReplies}
-            onMessagesChange={setMessages}
-            onChatUpdated={(u) => {
-              setActiveChat(u);
-              setChats((prev) => prev.map((c) => (c.id === u.id ? u : c)));
-            }}
-            onBranchCreated={(newChat, newMsgs) => {
-              setChats((prev) => [newChat, ...prev]);
-              setActiveChat(newChat);
-              setMessages(newMsgs);
-            }}
-            scriptsMuted={scriptsMuted}
-            onToggleScriptsMuted={handleToggleScriptsMuted}
-            plugins={plugins}
-            onPluginStorageSynced={(pluginId, storageData) =>
-              setPlugins((prev) => prev.map((p) => (p.id === pluginId ? { ...p, storageData } : p)))
-            }
-            onPresetUpdated={(updatedPreset) =>
-              setPresets((prev) => prev.map((p) => (p.id === updatedPreset.id ? updatedPreset : p)))
-            }
-            onRefreshAll={loadAll}
-          />
-        )}
 
-        {nav === 'chat' && (!activeChat || !activeCharacter) && (
-          <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center">
-              <Sparkles className="w-7 h-7 text-indigo-400" />
+        <div className="flex-1 min-h-0 min-w-0 relative">
+          {/* Base Layer: ChatView stays mounted on desktop even when opening asset/system panels */}
+          {(!isMobileLayout || nav === 'chat') && activeChat && activeCharacter && (
+            <ChatView
+              chat={activeChat}
+              character={activeCharacter}
+              characters={characters}
+              messages={messages}
+              presets={presets}
+              personas={personas}
+              lorebooks={lorebooks}
+              regexRules={regexRules}
+              quickReplies={quickReplies}
+              isMobileLayout={isMobileLayout}
+              sidebarCollapsed={isMobileLayout ? true : false}
+              onToggleSidebar={isMobileLayout ? () => setMobileDrawerOpen(true) : toggleSidebar}
+              onQuickRepliesChange={setQuickReplies}
+              onMessagesChange={setMessages}
+              onChatUpdated={(u) => {
+                setActiveChat(u);
+                setChats((prev) => prev.map((c) => (c.id === u.id ? u : c)));
+              }}
+              onBranchCreated={(newChat, newMsgs) => {
+                setChats((prev) => [newChat, ...prev]);
+                setActiveChat(newChat);
+                setMessages(newMsgs);
+              }}
+              scriptsMuted={scriptsMuted}
+              onToggleScriptsMuted={handleToggleScriptsMuted}
+              plugins={plugins}
+              onPluginStorageSynced={(pluginId, storageData) =>
+                setPlugins((prev) => prev.map((p) => (p.id === pluginId ? { ...p, storageData } : p)))
+              }
+              onPresetUpdated={(updatedPreset) =>
+                setPresets((prev) => prev.map((p) => (p.id === updatedPreset.id ? updatedPreset : p)))
+              }
+              onRefreshAll={loadAll}
+            />
+          )}
+
+          {(!isMobileLayout || nav === 'chat') && (!activeChat || !activeCharacter) && (
+            <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center">
+                <Sparkles className="w-7 h-7 text-indigo-400" />
+              </div>
+              <h1 className="text-xl font-bold text-zinc-100">欢迎来到 AetherRP</h1>
+              <p className="text-sm text-zinc-400 max-w-md leading-relaxed">
+                你可以直接导入 SillyTavern 的 PNG/JSON 角色卡、世界书、预设与正则，在右侧「模型路由 &amp; 设置」填入 Gemini 或中转 API Key 即可开聊。
+              </p>
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  onClick={() => setNav('characters')}
+                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
+                >
+                  导入 SillyTavern 角色卡
+                </button>
+                <button
+                  onClick={() => setNav('settings')}
+                  className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium"
+                >
+                  配置 Gemini / 副手模型
+                </button>
+              </div>
             </div>
-            <h1 className="text-xl font-bold text-zinc-100">欢迎来到 AetherRP</h1>
-            <p className="text-sm text-zinc-400 max-w-md leading-relaxed">
-              你可以直接导入 SillyTavern 的 PNG/JSON 角色卡、世界书、预设与正则，在左上角「模型路由 & 设置」填入 Gemini 或中转 API Key 即可开聊。
-            </p>
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                onClick={() => setNav('characters')}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
-              >
-                导入 SillyTavern 角色卡
-              </button>
-              <button
-                onClick={() => setNav('settings')}
-                className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium"
-              >
-                配置 Gemini / 副手模型
-              </button>
+          )}
+
+          {/* Mobile: render non-chat panel directly */}
+          {isMobileLayout && nav !== 'chat' && renderPanelContent(nav)}
+
+          {/* Desktop: render non-chat panel as an overlay workspace above ChatView (ChatView stays alive underneath) */}
+          {!isMobileLayout && nav !== 'chat' && (
+            <div
+              className={
+                overlayExpanded
+                  ? 'fixed inset-3 z-40 rounded-2xl border border-zinc-700/80 bg-zinc-950 shadow-2xl flex flex-col overflow-hidden'
+                  : 'absolute inset-0 z-30 bg-zinc-950/98 backdrop-blur-md flex flex-col overflow-hidden'
+              }
+            >
+              <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-zinc-800/90 bg-zinc-900/90">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    onClick={() => setNav('chat')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-zinc-100 transition-colors shrink-0"
+                    title="返回对话空间 (Esc)"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    返回对话
+                  </button>
+                  <span className="text-xs font-semibold text-zinc-200 truncate">{activeNavLabel}</span>
+                  {activeChat && (
+                    <span className="text-[11px] text-zinc-500 truncate hidden sm:inline">
+                      · 对话后台保活中
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => setOverlayExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-[11px] text-zinc-300 transition-colors"
+                    title={overlayExpanded ? '还原居中宽度' : '全屏展开面板'}
+                  >
+                    {overlayExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    {overlayExpanded ? '居中' : '全屏'}
+                  </button>
+                  <button
+                    onClick={() => setNav('chat')}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                    title="关闭面板"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 min-h-0 min-w-0 overflow-hidden">{renderPanelContent(nav)}</div>
             </div>
-          </div>
-        )}
-
-        {nav === 'characters' && (
-          <CharacterManager
-            characters={characters}
-            lorebooks={lorebooks}
-            onRefresh={loadAll}
-            onStartChat={handleStartChat}
-          />
-        )}
-
-        {nav === 'lorebooks' && <LorebookManager lorebooks={lorebooks} onRefresh={loadAll} />}
-
-        {nav === 'presets' && <PresetManager presets={presets} onRefresh={loadAll} />}
-
-        {nav === 'scripts' && (
-          <ScriptsManager
-            scripts={scripts}
-            characters={characters}
-            presets={presets}
-            globalMuted={scriptsMuted}
-            onToggleGlobalMute={handleToggleScriptsMuted}
-            onScriptsChanged={loadAll}
-          />
-        )}
-
-        {nav === 'plugins' && (
-          <PluginsManager
-            plugins={plugins}
-            characters={characters}
-            presets={presets}
-            onPluginsChanged={loadAll}
-          />
-        )}
-
-        {nav === 'agent' && (
-          <AgentPanel
-            characters={characters}
-            lorebooks={lorebooks}
-            presets={presets}
-            onPlatformMutated={loadAll}
-          />
-        )}
-
-        {nav === 'theme' && themeConfig && (
-          <ThemeStudio
-            themeConfig={themeConfig}
-            characters={characters}
-            isMobileLayout={isMobileLayout}
-            onThemeConfigChanged={(next) => setThemeConfig(next)}
-          />
-        )}
-
-        {nav === 'logs' && <LogsPanel />}
-
-        {nav === 'settings' && routerConfig && (
-          <SettingsPanel
-            routerConfig={routerConfig}
-            personas={personas}
-            lorebooks={lorebooks}
-            presets={presets}
-            characters={characters}
-            regexRules={regexRules}
-            onRouterSaved={(saved) => setRouterConfig(saved)}
-            onRefreshAll={loadAll}
-          />
-        )}
+          )}
         </div>
       </main>
     </div>

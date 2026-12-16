@@ -4,6 +4,7 @@ import {
   Square,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   RefreshCw,
   Pencil,
   Trash2,
@@ -297,6 +298,19 @@ export const ChatView: React.FC<Props> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.id]);
+
+  // Close desktop top-dropdown companion panel on Escape (when not typing in a form field)
+  useEffect(() => {
+    if (isMobileLayout || rightPanel === 'none') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      setRightPanel('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileLayout, rightPanel]);
 
   // Auto-grow composer height up to 220px for comfortable long RP writing
   useEffect(() => {
@@ -1131,6 +1145,8 @@ export const ChatView: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Main Chat Body + Desktop Top-Dropdown Companion Panel Overlay */}
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Non-blocking Conflict Radar Banner + Background Engine Status Pill */}
       <div className="px-4 sm:px-8 pt-2.5 space-y-1.5">
         {bgStatus &&
@@ -1720,15 +1736,14 @@ export const ChatView: React.FC<Props> = ({
           onRunWithAiCurator={() => handleInspect(true)}
         />
       )}
-      </div>
 
+      {/* Companion Panels: Desktop drops down from top bar covering the chat body; Mobile uses full-screen sheet */}
       {rightPanel !== 'none' && (
         <div
-          style={isMobileLayout ? undefined : { width: `${rightPanelWidth}px` }}
           className={
             isMobileLayout
               ? 'fixed inset-0 z-[99999] bg-zinc-950 flex flex-col h-[100dvh] w-screen'
-              : 'relative shrink-0 h-full border-l border-zinc-800 flex'
+              : 'absolute inset-0 z-30 bg-zinc-950/98 backdrop-blur-md flex flex-col shadow-2xl border-t border-indigo-500/20'
           }
         >
           {isMobileLayout && (
@@ -1751,15 +1766,7 @@ export const ChatView: React.FC<Props> = ({
               <span className="w-16" />
             </div>
           )}
-          {/* Draggable left resize handle (desktop only) */}
-          {!isMobileLayout && (
-            <div
-              onMouseDown={startDrawerResize}
-              className="w-1.5 -ml-0.5 cursor-ew-resize hover:bg-indigo-500/60 active:bg-indigo-500 transition-colors shrink-0 z-20"
-              title="左右拖拽调整面板宽度（320px ~ 960px）"
-            />
-          )}
-          <div className="flex-1 min-w-0 min-h-0 h-full overflow-hidden">
+          <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
             {rightPanel === 'memory' && (
               <MemoryPanel
                 chatId={chat.id}
@@ -1836,8 +1843,20 @@ export const ChatView: React.FC<Props> = ({
                 );
               })()}
           </div>
+          {!isMobileLayout && (
+            <button
+              onClick={() => setRightPanel('none')}
+              className="shrink-0 w-full py-1.5 border-t border-zinc-800/90 bg-zinc-900/90 hover:bg-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-100 flex items-center justify-center gap-1.5 transition-colors"
+              title="向上收起面板，回到对话（或按 Esc）"
+            >
+              <ChevronUp className="w-3.5 h-3.5" />
+              向上收起，返回对话（Esc）
+            </button>
+          )}
         </div>
       )}
+      </div>
+      </div>
 
       {/* Floating Widget Plugins (Desktop-Pet Style) */}
       <FloatingPluginDock
