@@ -317,7 +317,7 @@ export const ChatView: React.FC<Props> = ({
     const el = composerRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(220, Math.max(56, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(220, Math.max(38, el.scrollHeight))}px`;
   }, [input]);
 
   useEffect(() => {
@@ -827,52 +827,55 @@ export const ChatView: React.FC<Props> = ({
   const canContinue = !streaming && lastMessage && lastMessage.role === 'assistant';
 
   return (
-    <div className="flex h-full bg-zinc-950 overflow-hidden">
-      <div className="aether-chat-area flex-1 min-w-0 flex flex-col h-full">
-      {/* Top Toolbar (De-cluttered + Focus Mode support) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-zinc-800/80 bg-zinc-900/70 backdrop-blur relative z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className={`flex h-full bg-zinc-950 ${isMobileLayout ? 'overflow-hidden' : 'overflow-visible'}`}>
+      <div className={`aether-chat-area flex-1 min-w-0 flex flex-col h-full ${isMobileLayout ? 'overflow-hidden' : 'overflow-visible'}`}>
+      {/* Upper Layer · Compact Single-Row Top Control Bar */}
+      <div
+        className={`shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-zinc-800/80 bg-zinc-900/85 backdrop-blur relative z-30 ${
+          isMobileLayout ? 'flex-wrap' : 'flex-nowrap'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0" title={`${character.name} · ${chat.title}`}>
           {sidebarCollapsed && onToggleSidebar && (
             <button
               onClick={onToggleSidebar}
-              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 hover:text-white transition shrink-0"
+              className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 hover:text-white transition shrink-0"
               title="展开左侧边栏"
             >
-              <PanelLeftOpen className="w-4 h-4" />
+              <PanelLeftOpen className="w-3.5 h-3.5" />
             </button>
           )}
           {character.avatarPath ? (
             <img
               src={character.avatarPath}
               alt={character.name}
-              className="w-8 h-8 rounded-xl object-cover border border-zinc-700 shrink-0"
+              className="w-7 h-7 rounded-lg object-cover border border-zinc-700 shrink-0"
             />
           ) : (
-            <div className="w-8 h-8 rounded-xl bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-sm font-bold text-indigo-300 shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-xs font-bold text-indigo-300 shrink-0">
               {character.name.slice(0, 1)}
             </div>
           )}
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-zinc-100 truncate flex items-center gap-1.5">
-              <span>{character.name}</span>
-              {chat.transportMode && chat.transportMode !== 'standard' && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded font-normal ${
-                    chat.transportMode === 'tool_buffer'
-                      ? 'bg-amber-950/70 border border-amber-500/40 text-amber-200'
-                      : 'bg-cyan-950/70 border border-cyan-500/40 text-cyan-200'
-                  }`}
-                >
-                  {chat.transportMode === 'tool_buffer' ? '工具封装' : '压平重组'}
-                </span>
-              )}
-            </div>
-            {!focusMode && <div className="text-[11px] text-zinc-400 truncate">{chat.title}</div>}
+          <div className="min-w-0 flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-zinc-100 truncate max-w-[140px] sm:max-w-[180px]">
+              {character.name}
+            </span>
+            {chat.transportMode && chat.transportMode !== 'standard' && (
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded font-normal shrink-0 ${
+                  chat.transportMode === 'tool_buffer'
+                    ? 'bg-amber-950/70 border border-amber-500/40 text-amber-200'
+                    : 'bg-cyan-950/70 border border-cyan-500/40 text-cyan-200'
+                }`}
+              >
+                {chat.transportMode === 'tool_buffer' ? '工具封装' : '压平重组'}
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Unified Per-Chat Config Popover */}
+        <div className={`flex items-center gap-1 shrink-0 ${isMobileLayout ? 'flex-wrap' : 'flex-nowrap'}`}>
+          {/* Unified Per-Chat Config Popover (expands rightward from upper layer, never clipped) */}
           {!focusMode && (
             <div className="relative">
               <button
@@ -880,19 +883,19 @@ export const ChatView: React.FC<Props> = ({
                   setShowChatConfig((v) => !v);
                   setShowLbPicker(false);
                 }}
-                className={`flex items-center gap-1.5 text-xs border rounded-lg px-2.5 py-1.5 transition-colors ${
+                className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
                   showChatConfig
                     ? 'bg-indigo-600/25 border-indigo-500/50 text-indigo-200'
                     : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-zinc-200'
                 }`}
                 title="管理本对话预设、人设、发包通道、世界书、导入导出与原文切换"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
-                对话配置
+                <SlidersHorizontal className="w-3 h-3 text-indigo-400" />
+                配置
               </button>
 
               {showChatConfig && !isMobileLayout && (
-                <div className="absolute right-0 mt-1.5 w-80 max-h-[78vh] overflow-y-auto bg-zinc-900/95 backdrop-blur border border-zinc-700 rounded-xl shadow-2xl p-3 z-40 space-y-3">
+                <div className="absolute left-0 mt-1.5 w-80 max-h-[78vh] overflow-y-auto bg-zinc-900/98 backdrop-blur border border-zinc-700 rounded-xl shadow-2xl p-3 z-50 space-y-3">
                   <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                     <span className="text-xs font-semibold text-zinc-200">本对话配置</span>
                     <button onClick={() => setShowChatConfig(false)} className="text-zinc-400 hover:text-white">
@@ -1052,51 +1055,54 @@ export const ChatView: React.FC<Props> = ({
               setFocusMode((v) => !v);
               setShowChatConfig(false);
             }}
-            className={`flex items-center gap-1 text-xs border rounded-lg px-2 py-1.5 transition-colors ${
+            className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
               focusMode
                 ? 'bg-fuchsia-600/25 border-fuchsia-500/50 text-fuchsia-200'
                 : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-zinc-400 hover:text-zinc-200'
             }`}
             title={focusMode ? '退出沉浸阅读模式' : '进入沉浸阅读模式（隐藏次要工具栏与快捷栏）'}
           >
-            {focusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            {focusMode ? '退出沉浸' : '沉浸'}
+            {focusMode ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+            {focusMode ? '退出' : '沉浸'}
           </button>
 
           <button
             onClick={() => setRightPanel((p) => (p === 'director' ? 'none' : 'director'))}
-            className={`flex items-center gap-1 text-xs border rounded-lg px-2.5 py-1.5 transition-colors ${
+            className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
               rightPanel === 'director'
                 ? 'bg-amber-600/25 border-amber-500/50 text-amber-200'
                 : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-amber-300'
             }`}
+            title="导演台（大纲 / 节奏 / 时钟 / 杀八股）"
           >
-            <Clapperboard className="w-3.5 h-3.5" />
-            导演台
+            <Clapperboard className="w-3 h-3" />
+            导演
           </button>
 
           <button
             onClick={() => setRightPanel((p) => (p === 'status' ? 'none' : 'status'))}
-            className={`flex items-center gap-1 text-xs border rounded-lg px-2.5 py-1.5 transition-colors ${
+            className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
               rightPanel === 'status'
                 ? 'bg-sky-600/25 border-sky-500/50 text-sky-200'
                 : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-sky-300'
             }`}
+            title="状态中心"
           >
-            <Activity className="w-3.5 h-3.5" />
-            状态中心
+            <Activity className="w-3 h-3" />
+            状态
           </button>
 
           <button
             onClick={() => setRightPanel((p) => (p === 'memory' ? 'none' : 'memory'))}
-            className={`flex items-center gap-1 text-xs border rounded-lg px-2.5 py-1.5 transition-colors ${
+            className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
               rightPanel === 'memory'
                 ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-200'
                 : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-emerald-300'
             }`}
+            title="记忆库"
           >
-            <Brain className="w-3.5 h-3.5" />
-            记忆库
+            <Brain className="w-3 h-3" />
+            记忆
           </button>
 
           {effectivePlugins
@@ -1108,7 +1114,7 @@ export const ChatView: React.FC<Props> = ({
                 <button
                   key={p.id}
                   onClick={() => setRightPanel((cur) => (cur === panelKey ? 'none' : panelKey))}
-                  className={`flex items-center gap-1 text-xs border rounded-lg px-2.5 py-1.5 transition-colors ${
+                  className={`flex items-center gap-1 text-[11px] border rounded-lg px-2 py-1 transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-violet-600/25 border-violet-500/50 text-violet-200'
                       : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-zinc-200'
@@ -1127,7 +1133,7 @@ export const ChatView: React.FC<Props> = ({
               <button
                 key={p.id}
                 onClick={() => setActiveToolbarPluginId((cur) => (cur === p.id ? null : p.id))}
-                className="flex items-center gap-1 text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 rounded-lg px-2.5 py-1.5 text-zinc-200"
+                className="flex items-center gap-1 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 rounded-lg px-2 py-1 text-zinc-200 whitespace-nowrap"
                 title={p.description}
               >
                 <span>{p.icon}</span>
@@ -1137,16 +1143,17 @@ export const ChatView: React.FC<Props> = ({
 
           <button
             onClick={() => handleInspect(false)}
-            className="flex items-center gap-1 text-xs bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-indigo-300"
+            className="flex items-center gap-1 text-[11px] bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 rounded-lg px-2 py-1 text-indigo-300 whitespace-nowrap"
+            title="透视本次发送给模型的完整提示词上下文"
           >
-            <Layers className="w-3.5 h-3.5" />
-            透视上下文
+            <Layers className="w-3 h-3" />
+            透视
           </button>
         </div>
       </div>
 
-      {/* Main Chat Body + Desktop Top-Dropdown Companion Panel Overlay */}
-      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Lowest Layer · Center Display Screen (Messages + Top-Dropdown Companion Overlay) */}
+      <div className="relative flex-1 min-h-0 z-10 flex flex-col overflow-hidden">
       {/* Non-blocking Conflict Radar Banner + Background Engine Status Pill */}
       <div className="px-4 sm:px-8 pt-2.5 space-y-1.5">
         {bgStatus &&
@@ -1402,7 +1409,128 @@ export const ChatView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Quick Replies + Composer */}
+      {/* Companion Panels: Desktop drops down from top bar covering the middle display screen; Mobile uses full-screen sheet */}
+      {rightPanel !== 'none' && (
+        <div
+          className={
+            isMobileLayout
+              ? 'fixed inset-0 z-[99999] bg-zinc-950 flex flex-col h-[100dvh] w-screen'
+              : 'absolute inset-0 z-20 bg-zinc-950/98 backdrop-blur-md flex flex-col shadow-2xl border-t border-indigo-500/20'
+          }
+        >
+          {isMobileLayout && (
+            <div className="shrink-0 flex items-center justify-between px-3 py-2.5 bg-zinc-900 border-b border-zinc-800">
+              <button
+                onClick={() => setRightPanel('none')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-zinc-100"
+              >
+                <ChevronLeft className="w-4 h-4" /> 返回对话
+              </button>
+              <span className="text-xs font-semibold text-zinc-300">
+                {rightPanel === 'status'
+                  ? '状态中心'
+                  : rightPanel === 'director'
+                  ? '导演台'
+                  : rightPanel === 'memory'
+                  ? '记忆库'
+                  : '扩展面板'}
+              </span>
+              <span className="w-16" />
+            </div>
+          )}
+          <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
+            {rightPanel === 'memory' && (
+              <MemoryPanel
+                chatId={chat.id}
+                refreshSignal={panelRefreshSignal}
+                onClose={() => setRightPanel('none')}
+              />
+            )}
+
+            {rightPanel === 'status' && (
+              <StatusPanel
+                chatId={chat.id}
+                lorebooks={lorebooks}
+                characters={characters}
+                presets={presets}
+                isMobileLayout={isMobileLayout}
+                refreshSignal={panelRefreshSignal}
+                onConfigChanged={(p2) => {
+                  setStripStatusInChat(Boolean(p2.status?.enabled && p2.status?.stripFromMainChat));
+                  setCustomStatusTags(p2.status?.customExtractTags || []);
+                }}
+                onClose={() => setRightPanel('none')}
+              />
+            )}
+
+            {rightPanel === 'director' && (
+              <DirectorPanel
+                chatId={chat.id}
+                refreshSignal={panelRefreshSignal}
+                onClose={() => setRightPanel('none')}
+              />
+            )}
+
+            {rightPanel.startsWith('plugin:') &&
+              (() => {
+                const pid = rightPanel.slice('plugin:'.length);
+                const pl = plugins.find((x) => x.id === pid && x.enabled);
+                if (!pl) return null;
+                const lastMsg = messages[messages.length - 1];
+                return (
+                  <div className="h-full flex flex-col bg-zinc-950">
+                    <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between">
+                      <div className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
+                        <span>{pl.icon}</span>
+                        <span>{pl.name}</span>
+                      </div>
+                      <button
+                        onClick={() => setRightPanel('none')}
+                        className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex-1 min-h-0">
+                      <PluginFrame
+                        plugin={pl}
+                        context={{
+                          chatId: chat.id,
+                          characterName: character.name,
+                          userName,
+                          messageCount: messages.length,
+                          lastMessage: lastMsg ? lastMsg.swipes[lastMsg.activeSwipe] || '' : '',
+                          variables: chatVars,
+                        }}
+                        onSetInput={(txt) => setInput(txt)}
+                        onSendMessage={(txt) => handleSend(txt)}
+                        onToast={(m) => {
+                          setPluginToast(m);
+                          setTimeout(() => setPluginToast(null), 3500);
+                        }}
+                        onStorageSynced={(id, data) => onPluginStorageSynced?.(id, data)}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+          </div>
+          {!isMobileLayout && (
+            <button
+              onClick={() => setRightPanel('none')}
+              className="shrink-0 w-full py-1.5 border-t border-zinc-800/90 bg-zinc-900/90 hover:bg-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-100 flex items-center justify-center gap-1.5 transition-colors"
+              title="向上收起面板，回到对话（或按 Esc）"
+            >
+              <ChevronUp className="w-3.5 h-3.5" />
+              向上收起，返回对话（Esc）
+            </button>
+          )}
+        </div>
+      )}
+      </div>
+
+      {/* Upper Layer · Compact Bottom Control Bar (Scripts + Quick Replies + Composer) */}
+      <div className="relative z-30 shrink-0">
       {/* Sandboxed Script Runtime & Quick Action Bar */}
       <ScriptHost
         chatId={chat.id}
@@ -1430,26 +1558,26 @@ export const ChatView: React.FC<Props> = ({
         }}
       />
 
-      <div className="aether-composer px-4 sm:px-8 py-3 border-t border-zinc-800/80 bg-zinc-900/40 space-y-2.5">
-        {/* Quick Replies Action Bar (hidden in Focus Mode) */}
+      <div className="aether-composer px-3 sm:px-5 py-2 border-t border-zinc-800/80 bg-zinc-900/85 backdrop-blur space-y-1.5 relative">
+        {/* Compact Quick Replies & AI Action Strip (hidden in Focus Mode) */}
         {!focusMode && (
-        <div className="max-w-4xl mx-auto flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1 flex-wrap">
           {quickReplies.map((qr) => (
             <div
               key={qr.id}
-              className="group inline-flex items-center rounded-lg bg-zinc-900 border border-zinc-800 hover:border-indigo-500/40 overflow-hidden"
+              className="group inline-flex items-center rounded-md bg-zinc-900 border border-zinc-800 hover:border-indigo-500/40 overflow-hidden"
             >
               <button
                 onClick={() => handleRunQuickReply(qr)}
                 disabled={streaming && (qr.actionType || 'send') === 'send'}
-                className="px-2.5 py-1 text-[11px] text-zinc-300 hover:text-white disabled:opacity-40"
+                className="px-2 py-0.5 text-[11px] text-zinc-300 hover:text-white disabled:opacity-40"
                 title={`[${qr.actionType || 'send'}] ${qr.content}`}
               >
                 {qr.label}
               </button>
               <button
                 onClick={() => handleDeleteQuickReply(qr.id)}
-                className="px-1 py-1 text-zinc-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="px-1 py-0.5 text-zinc-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity"
                 title="删除此快捷指令"
               >
                 <X className="w-3 h-3" />
@@ -1458,11 +1586,11 @@ export const ChatView: React.FC<Props> = ({
           ))}
 
           {addingQr ? (
-            <div className="flex flex-wrap items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1">
+            <div className="absolute bottom-full left-3 mb-1.5 z-50 flex flex-wrap items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 shadow-2xl">
               <select
                 value={qrActionType}
                 onChange={(e) => setQrActionType(e.target.value as any)}
-                className="bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[11px] text-indigo-200"
+                className="bg-zinc-950 border border-zinc-800 rounded px-1.5 py-1 text-[11px] text-indigo-200"
               >
                 <option value="send">发送文本</option>
                 <option value="setinput">填入输入框</option>
@@ -1473,7 +1601,7 @@ export const ChatView: React.FC<Props> = ({
                 value={qrLabel}
                 onChange={(e) => setQrLabel(e.target.value)}
                 placeholder="按钮名"
-                className="w-20 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[11px] text-zinc-200"
+                className="w-20 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-1 text-[11px] text-zinc-200"
               />
               <input
                 value={qrContent}
@@ -1485,9 +1613,9 @@ export const ChatView: React.FC<Props> = ({
                     ? '/send 你好|/trigger'
                     : '指令或文本内容'
                 }
-                className="w-48 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[11px] text-zinc-200"
+                className="w-48 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-1 text-[11px] text-zinc-200"
               />
-              <button onClick={handleAddQuickReply} className="text-[11px] px-2 py-0.5 rounded bg-indigo-600 text-white">
+              <button onClick={handleAddQuickReply} className="text-[11px] px-2.5 py-1 rounded bg-indigo-600 text-white">
                 添加
               </button>
               <button onClick={() => setAddingQr(false)} className="text-zinc-400 hover:text-white">
@@ -1497,47 +1625,47 @@ export const ChatView: React.FC<Props> = ({
           ) : (
             <button
               onClick={() => setAddingQr(true)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900/60 hover:bg-zinc-800 border border-dashed border-zinc-700 text-[11px] text-zinc-400 hover:text-zinc-200"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900/60 hover:bg-zinc-800 border border-dashed border-zinc-700 text-[11px] text-zinc-400 hover:text-zinc-200"
             >
               <Plus className="w-3 h-3" /> 快捷动作
             </button>
           )}
 
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-1">
             {!streaming && (
               <button
                 onClick={handleAssistInput}
                 disabled={assistingInput}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] text-amber-200 disabled:opacity-40"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] text-amber-200 disabled:opacity-40"
                 title="AI 帮答 / 代输入：将输入框里的简短意图（或留空）扩写成一段沉浸的玩家行动与对白"
               >
                 <Wand2 className={`w-3 h-3 ${assistingInput ? 'animate-spin' : ''}`} />
-                {assistingInput ? '帮答生成中...' : 'AI 帮答'}
+                {assistingInput ? '帮答中...' : 'AI 帮答'}
               </button>
             )}
             {canContinue && (
               <button
                 onClick={handleContinue}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-[11px] text-emerald-300"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-[11px] text-emerald-300"
                 title="紧接最后一条回复继续生成"
               >
-                <FastForward className="w-3 h-3" /> 继续生成
+                <FastForward className="w-3 h-3" /> 继续
               </button>
             )}
             {!streaming && (
               <button
                 onClick={() => handleSend('')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300"
                 title="不发用户消息，直接让 AI 发言"
               >
-                <Sparkles className="w-3 h-3 text-indigo-400" /> 让 AI 发言
+                <Sparkles className="w-3 h-3 text-indigo-400" /> AI 发言
               </button>
             )}
           </div>
         </div>
         )}
 
-        <div className="max-w-4xl mx-auto flex items-end gap-3">
+        <div className="flex items-end gap-2">
           <textarea
             id="send_textarea"
             ref={composerRef}
@@ -1549,26 +1677,27 @@ export const ChatView: React.FC<Props> = ({
                 handleSend();
               }
             }}
-            placeholder={`向 ${character.name} 发送消息... (Enter 发送，Shift+Enter 换行；留空回车可直接触发 AI 回复)`}
-            rows={2}
-            className="flex-1 bg-zinc-900 border border-zinc-700/80 rounded-xl px-4 py-3 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 resize-y max-h-[260px]"
+            placeholder={`向 ${character.name} 发送消息... (Enter 发送，Shift+Enter 换行；留空回车触发 AI 回复)`}
+            rows={1}
+            className="flex-1 bg-zinc-950/90 border border-zinc-700/80 rounded-xl px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 resize-y max-h-[220px] leading-snug"
           />
           {streaming ? (
             <button
               onClick={handleStop}
-              className="px-4 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-medium flex items-center gap-1.5"
+              className="h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
             >
-              <Square className="w-4 h-4" /> 停止
+              <Square className="w-3.5 h-3.5" /> 停止
             </button>
           ) : (
             <button
               onClick={() => handleSend()}
-              className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium flex items-center gap-1.5"
+              className="h-[38px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
             >
-              <Send className="w-4 h-4" /> 发送
+              <Send className="w-3.5 h-3.5" /> 发送
             </button>
           )}
         </div>
+      </div>
       </div>
 
       {showChatConfig && isMobileLayout && (
@@ -1736,126 +1865,6 @@ export const ChatView: React.FC<Props> = ({
           onRunWithAiCurator={() => handleInspect(true)}
         />
       )}
-
-      {/* Companion Panels: Desktop drops down from top bar covering the chat body; Mobile uses full-screen sheet */}
-      {rightPanel !== 'none' && (
-        <div
-          className={
-            isMobileLayout
-              ? 'fixed inset-0 z-[99999] bg-zinc-950 flex flex-col h-[100dvh] w-screen'
-              : 'absolute inset-0 z-30 bg-zinc-950/98 backdrop-blur-md flex flex-col shadow-2xl border-t border-indigo-500/20'
-          }
-        >
-          {isMobileLayout && (
-            <div className="shrink-0 flex items-center justify-between px-3 py-2.5 bg-zinc-900 border-b border-zinc-800">
-              <button
-                onClick={() => setRightPanel('none')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-zinc-100"
-              >
-                <ChevronLeft className="w-4 h-4" /> 返回对话
-              </button>
-              <span className="text-xs font-semibold text-zinc-300">
-                {rightPanel === 'status'
-                  ? '状态中心'
-                  : rightPanel === 'director'
-                  ? '导演台'
-                  : rightPanel === 'memory'
-                  ? '记忆库'
-                  : '扩展面板'}
-              </span>
-              <span className="w-16" />
-            </div>
-          )}
-          <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
-            {rightPanel === 'memory' && (
-              <MemoryPanel
-                chatId={chat.id}
-                refreshSignal={panelRefreshSignal}
-                onClose={() => setRightPanel('none')}
-              />
-            )}
-
-            {rightPanel === 'status' && (
-              <StatusPanel
-                chatId={chat.id}
-                lorebooks={lorebooks}
-                characters={characters}
-                presets={presets}
-                isMobileLayout={isMobileLayout}
-                refreshSignal={panelRefreshSignal}
-                onConfigChanged={(p2) => {
-                  setStripStatusInChat(Boolean(p2.status?.enabled && p2.status?.stripFromMainChat));
-                  setCustomStatusTags(p2.status?.customExtractTags || []);
-                }}
-                onClose={() => setRightPanel('none')}
-              />
-            )}
-
-            {rightPanel === 'director' && (
-              <DirectorPanel
-                chatId={chat.id}
-                refreshSignal={panelRefreshSignal}
-                onClose={() => setRightPanel('none')}
-              />
-            )}
-
-            {rightPanel.startsWith('plugin:') &&
-              (() => {
-                const pid = rightPanel.slice('plugin:'.length);
-                const pl = plugins.find((x) => x.id === pid && x.enabled);
-                if (!pl) return null;
-                const lastMsg = messages[messages.length - 1];
-                return (
-                  <div className="h-full flex flex-col bg-zinc-950">
-                    <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between">
-                      <div className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
-                        <span>{pl.icon}</span>
-                        <span>{pl.name}</span>
-                      </div>
-                      <button
-                        onClick={() => setRightPanel('none')}
-                        className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="flex-1 min-h-0">
-                      <PluginFrame
-                        plugin={pl}
-                        context={{
-                          chatId: chat.id,
-                          characterName: character.name,
-                          userName,
-                          messageCount: messages.length,
-                          lastMessage: lastMsg ? lastMsg.swipes[lastMsg.activeSwipe] || '' : '',
-                          variables: chatVars,
-                        }}
-                        onSetInput={(txt) => setInput(txt)}
-                        onSendMessage={(txt) => handleSend(txt)}
-                        onToast={(m) => {
-                          setPluginToast(m);
-                          setTimeout(() => setPluginToast(null), 3500);
-                        }}
-                        onStorageSynced={(id, data) => onPluginStorageSynced?.(id, data)}
-                      />
-                    </div>
-                  </div>
-                );
-              })()}
-          </div>
-          {!isMobileLayout && (
-            <button
-              onClick={() => setRightPanel('none')}
-              className="shrink-0 w-full py-1.5 border-t border-zinc-800/90 bg-zinc-900/90 hover:bg-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-100 flex items-center justify-center gap-1.5 transition-colors"
-              title="向上收起面板，回到对话（或按 Esc）"
-            >
-              <ChevronUp className="w-3.5 h-3.5" />
-              向上收起，返回对话（Esc）
-            </button>
-          )}
-        </div>
-      )}
-      </div>
       </div>
 
       {/* Floating Widget Plugins (Desktop-Pet Style) */}

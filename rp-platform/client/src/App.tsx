@@ -597,12 +597,12 @@ export default function App() {
         </button>
       )}
 
-      {/* Main Centered Content Stage (Fixed horizontally in center on desktop; immune to sidebar collapse) */}
+      {/* Main Centered Content Stage (Fixed horizontally in center on desktop; immune to sidebar collapse; overflow-visible so upper-layer popovers never clip) */}
       <main
         className={
           isMobileLayout
             ? 'flex-1 min-w-0 h-full relative flex flex-col overflow-hidden'
-            : 'w-full max-w-[1040px] mx-auto h-full relative flex flex-col overflow-hidden border-x border-zinc-800/60 bg-zinc-950 shadow-2xl'
+            : 'w-full max-w-[1040px] mx-auto h-full relative flex flex-col overflow-visible border-x border-zinc-800/60 bg-zinc-950 shadow-2xl'
         }
       >
         {isMobileLayout && !(nav === 'chat' && activeChat && activeCharacter) && (
@@ -618,7 +618,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 min-w-0 relative">
+        <div className={`flex-1 min-h-0 min-w-0 relative ${isMobileLayout ? 'overflow-hidden' : 'overflow-visible'}`}>
           {/* Base Layer: ChatView stays mounted on desktop even when opening asset/system panels */}
           {(!isMobileLayout || nav === 'chat') && activeChat && activeCharacter && (
             <ChatView
@@ -693,7 +693,7 @@ export default function App() {
               className={
                 overlayExpanded
                   ? 'fixed inset-3 z-40 rounded-2xl border border-zinc-700/80 bg-zinc-950 shadow-2xl flex flex-col overflow-hidden'
-                  : 'absolute inset-0 z-30 bg-zinc-950/98 backdrop-blur-md flex flex-col overflow-hidden'
+                  : 'absolute inset-0 z-40 bg-zinc-950/98 backdrop-blur-md flex flex-col overflow-hidden'
               }
             >
               <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-zinc-800/90 bg-zinc-900/90">

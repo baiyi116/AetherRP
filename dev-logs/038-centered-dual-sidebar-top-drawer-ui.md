@@ -18,3 +18,13 @@
 
 ## 验证
 - `npm run build`（前端 `tsc && vite build` + 后端 `tsc`）零报错通过。
+
+## 补充优化：四面操作栏分层包裹「显示屏」与上下工具栏紧凑化
+- **分层去遮挡**：
+  - [App.tsx](file:///d:/agy/character%20card/rp-platform/client/src/App.tsx) 桌面端 `<main>` 与内容包裹层改为 `overflow-visible`，确保顶栏/底栏弹出的浮窗不再被中栏边界裁切。
+  - [ChatView.tsx](file:///d:/agy/character%20card/rp-platform/client/src/components/ChatView.tsx) 明确划分为三层结构：
+    - **上层（`z-30`）**：顶端操作栏与底端输入控制栏，始终浮于内容区之上；「对话配置」弹框改为向右展开（`left-0`），新建快捷动作表单改为向上浮出（`bottom-full`），彻底消除边界遮挡。
+    - **最下层（`z-10 overflow-hidden`）**：中间对话「显示屏」，仅负责正文滚动与顶端下拉附加面板（导演/状态/记忆/插件，`z-20`）的覆盖展示。
+- **上下操作栏紧凑化**：
+  - 顶栏收紧为单行布局（头像缩至 28px，隐藏副标题改为悬停 tooltip，按钮精简为 `配置 / 沉浸 / 导演 / 状态 / 记忆 / 透视` 单行排列）。
+  - 底栏输入框默认改为单行 `38px`（输入多行时仍自动增高至 `220px`），快捷动作条与按钮高度全面压缩，显著扩大中间正文可视面积。
