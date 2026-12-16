@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { Lorebook, LorebookEntry, Phase2Config } from '../types';
 import { api } from '../api';
+import { DeleteWithAssetsModal, type LinkedAssetsData } from './DeleteWithAssetsModal';
 
 interface Props {
   lorebooks: Lorebook[];
@@ -33,6 +34,8 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
   const [entryFilter, setEntryFilter] = useState<'all' | 'enabled' | 'constant'>('all');
   const [visibleEntries, setVisibleEntries] = useState(40);
   const [collapsedEntries, setCollapsedEntries] = useState<Record<string, boolean>>({});
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; assets: LinkedAssetsData } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const savedSnapshot = selected ? lorebooks.find((lb) => lb.id === selected.id) : null;
@@ -552,9 +555,15 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
                 </button>
                 <button
                   onClick={async () => {
-                    await api.deleteLorebook(selected.id);
-                    setSelected(null);
-                    onRefresh();
+                    try {
+                      const assets = await api.getLorebookLinkedAssets(selected.id);
+                      setDeleteTarget({ id: selected.id, name: selected.name, assets });
+                    } catch {
+                      if (!window.confirm('确定删除这本世界书？')) return;
+                      await api.deleteLorebook(selected.id);
+                      setSelected(null);
+                      onRefresh();
+                    }
                   }}
                   className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-rose-400"
                 >
@@ -739,6 +748,27 @@ export const LorebookManager: React.FC<Props> = ({ lorebooks, onRefresh }) => {
         )}
         </div>
       </div>
+
+      {deleteTarget && (
+        <DeleteWithAssetsModal
+          entityLabel="世界书"
+          entityName={deleteTarget.name}
+          assets={deleteTarget.assets}
+          deleting={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async (payload) => {
+            setDeleting(true);
+            try {
+              await api.deleteLorebook(deleteTarget.id, payload);
+              if (selected?.id === deleteTarget.id) setSelected(null);
+              setDeleteTarget(null);
+              onRefresh();
+            } finally {
+              setDeleting(false);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

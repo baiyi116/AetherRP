@@ -128,7 +128,71 @@ lorebooksRouter.post('/:id/generate-catalog', async (req, res) => {
   }
 });
 
+lorebooksRouter.get('/:id/linked-assets', (req, res) => {
+  const lbId = req.params.id;
+  const statusTemplates = db
+    .prepare('SELECT id, name FROM status_templates WHERE linked_lorebook_id = ?')
+    .all(lbId) as Array<{ id: string; name: string }>;
+  const usedByCharacters: string[] = [];
+  for (const r of db.prepare('SELECT name, linked_lorebook_id, linked_lorebook_ids FROM characters').all() as any[]) {
+    const list: string[] = JSON.parse(r.linked_lorebook_ids || '[]');
+    if (list.includes(lbId) || r.linked_lorebook_id === lbId) usedByCharacters.push(r.name);
+  }
+  const usedByPersonas: string[] = [];
+  for (const r of db.prepare('SELECT name, linked_lorebook_ids FROM personas').all() as any[]) {
+    if (JSON.parse(r.linked_lorebook_ids || '[]').includes(lbId)) usedByPersonas.push(r.name);
+  }
+  res.json({ statusTemplates, usedByCharacters, usedByPersonas });
+});
+
 lorebooksRouter.delete('/:id', (req, res) => {
-  db.prepare('DELETE FROM lorebooks WHERE id = ?').run(req.params.id);
+  const lbId = req.params.id;
+  const b = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+    selective?: boolean;
+    deleteStatusTemplateIds?: string[];
+  };
+
+  if (b.selective) {
+    const delTpl = new Set(b.deleteStatusTemplateIds || []);
+    for (const t of db.prepare('SELECT id FROM status_templates WHERE linked_lorebook_id = ?').all(lbId) as any[]) {
+      if (delTpl.has(t.id)) db.prepare('DELETE FROM status_templates WHERE id = ?').run(t.id);
+      else db.prepare('UPDATE status_templates SET linked_lorebook_id = NULL WHERE id = ?').run(t.id);
+    }
+  } else {
+    db.prepare('UPDATE status_templates SET linked_lorebook_id = NULL WHERE linked_lorebook_id = ?').run(lbId);
+  }
+
+  // Cleanly unbind this lorebook from all characters, personas & chats
+  for (const r of db.prepare('SELECT id, linked_lorebook_id, linked_lorebook_ids FROM characters').all() as any[]) {
+    const list: string[] = JSON.parse(r.linked_lorebook_ids || '[]');
+    if (list.includes(lbId) || r.linked_lorebook_id === lbId) {
+      const next = list.filter((x) => x !== lbId);
+      db.prepare('UPDATE characters SET linked_lorebook_id = ?, linked_lorebook_ids = ? WHERE id = ?').run(
+        next[0] || null,
+        JSON.stringify(next),
+        r.id
+      );
+    }
+  }
+  for (const r of db.prepare('SELECT id, linked_lorebook_ids FROM personas').all() as any[]) {
+    const list: string[] = JSON.parse(r.linked_lorebook_ids || '[]');
+    if (list.includes(lbId)) {
+      db.prepare('UPDATE personas SET linked_lorebook_ids = ? WHERE id = ?').run(
+        JSON.stringify(list.filter((x) => x !== lbId)),
+        r.id
+      );
+    }
+  }
+  for (const r of db.prepare('SELECT id, active_lorebook_ids FROM chats').all() as any[]) {
+    const list: string[] = JSON.parse(r.active_lorebook_ids || '[]');
+    if (list.includes(lbId)) {
+      db.prepare('UPDATE chats SET active_lorebook_ids = ? WHERE id = ?').run(
+        JSON.stringify(list.filter((x) => x !== lbId)),
+        r.id
+      );
+    }
+  }
+
+  db.prepare('DELETE FROM lorebooks WHERE id = ?').run(lbId);
   res.json({ ok: true });
 });

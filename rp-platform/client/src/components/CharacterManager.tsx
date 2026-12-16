@@ -14,10 +14,13 @@ import {
   CheckSquare,
   Square,
   Filter,
+  RefreshCw,
 } from 'lucide-react';
 import type { CharacterCard, Lorebook } from '../types';
 import { api } from '../api';
 import { LorebookBinder } from './LorebookBinder';
+import { DeleteWithAssetsModal, type LinkedAssetsData } from './DeleteWithAssetsModal';
+import { UpdateCharacterModal } from './UpdateCharacterModal';
 
 interface Props {
   characters: CharacterCard[];
@@ -138,11 +141,34 @@ export const CharacterManager: React.FC<Props> = ({ characters, lorebooks, onRef
     setStatusMsg('角色卡已保存');
   };
 
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; assets: LinkedAssetsData } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [updateTarget, setUpdateTarget] = useState<{
+    card: CharacterCard;
+    boundLorebooks: Array<{ id: string; name: string; entryCount: number; sharedWithOtherCount: number }>;
+  } | null>(null);
+
   const handleDelete = async (id: string) => {
-    if (!window.confirm('确定删除这张角色卡？')) return;
-    await api.deleteCharacter(id);
-    if (selected?.id === id) setSelected(null);
-    onRefresh();
+    const targetCard = characters.find((c) => c.id === id) || (selected?.id === id ? selected : null);
+    if (!targetCard) return;
+    try {
+      const assets = await api.getCharacterLinkedAssets(id);
+      setDeleteTarget({ id, name: targetCard.name, assets });
+    } catch {
+      if (!window.confirm('确定删除这张角色卡？')) return;
+      await api.deleteCharacter(id);
+      if (selected?.id === id) setSelected(null);
+      onRefresh();
+    }
+  };
+
+  const handleOpenUpdateModal = async (card: CharacterCard) => {
+    try {
+      const assets = await api.getCharacterLinkedAssets(card.id);
+      setUpdateTarget({ card, boundLorebooks: assets.lorebooks || [] });
+    } catch {
+      setUpdateTarget({ card, boundLorebooks: [] });
+    }
   };
 
   const handleDuplicate = async (id: string) => {
@@ -574,6 +600,13 @@ export const CharacterManager: React.FC<Props> = ({ characters, lorebooks, onRef
                   {isDirty && <span className="text-[10px] px-1 rounded bg-white/20 text-indigo-50">未保存</span>}
                 </button>
                 <button
+                  onClick={() => handleOpenUpdateModal(selected)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-500/40 text-violet-200 text-xs font-medium"
+                  title="上传新版角色卡（保留全部历史对话，可选替换或保留原世界书）"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> 更新角色卡
+                </button>
+                <button
                   onClick={() => handleDuplicate(selected.id)}
                   className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
                   title="复制角色卡"
@@ -761,6 +794,43 @@ export const CharacterManager: React.FC<Props> = ({ characters, lorebooks, onRef
           </div>
         )}
       </div>
+
+      {deleteTarget && (
+        <DeleteWithAssetsModal
+          entityLabel="角色卡"
+          entityName={deleteTarget.name}
+          assets={deleteTarget.assets}
+          deleting={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async (payload) => {
+            setDeleting(true);
+            try {
+              await api.deleteCharacter(deleteTarget.id, payload);
+              if (selected?.id === deleteTarget.id) setSelected(null);
+              setDeleteTarget(null);
+              onRefresh();
+            } finally {
+              setDeleting(false);
+            }
+          }}
+        />
+      )}
+
+      {updateTarget && (
+        <UpdateCharacterModal
+          character={updateTarget.card}
+          boundLorebooks={updateTarget.boundLorebooks}
+          onCancel={() => setUpdateTarget(null)}
+          onUpdated={async (summary) => {
+            setUpdateTarget(null);
+            setStatusMsg(summary);
+            const refreshed = await api.listCharacters();
+            const updatedCard = refreshed.find((c) => c.id === updateTarget.card.id) || null;
+            if (updatedCard) setSelected(updatedCard);
+            onRefresh();
+          }}
+        />
+      )}
     </div>
   );
 };

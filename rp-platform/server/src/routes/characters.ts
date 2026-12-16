@@ -370,11 +370,266 @@ charactersRouter.post('/:id/sync-embedded', (req, res) => {
   res.json({ ok: true, importedRegexCount, importedScriptCount: scriptRes.added + scriptRes.updated });
 });
 
+// Helper: unbind a lorebook ID from all characters, personas & chats when deleted
+function unbindLorebookGlobally(lbId: string) {
+  for (const r of db.prepare('SELECT id, linked_lorebook_id, linked_lorebook_ids FROM characters').all() as any[]) {
+    const list: string[] = JSON.parse(r.linked_lorebook_ids || '[]');
+    if (list.includes(lbId) || r.linked_lorebook_id === lbId) {
+      const next = list.filter((x) => x !== lbId);
+      db.prepare('UPDATE characters SET linked_lorebook_id = ?, linked_lorebook_ids = ? WHERE id = ?').run(
+        next[0] || null,
+        JSON.stringify(next),
+        r.id
+      );
+    }
+  }
+  for (const r of db.prepare('SELECT id, linked_lorebook_ids FROM personas').all() as any[]) {
+    const list: string[] = JSON.parse(r.linked_lorebook_ids || '[]');
+    if (list.includes(lbId)) {
+      db.prepare('UPDATE personas SET linked_lorebook_ids = ? WHERE id = ?').run(
+        JSON.stringify(list.filter((x) => x !== lbId)),
+        r.id
+      );
+    }
+  }
+  for (const r of db.prepare('SELECT id, active_lorebook_ids FROM chats').all() as any[]) {
+    const list: string[] = JSON.parse(r.active_lorebook_ids || '[]');
+    if (list.includes(lbId)) {
+      db.prepare('UPDATE chats SET active_lorebook_ids = ? WHERE id = ?').run(
+        JSON.stringify(list.filter((x) => x !== lbId)),
+        r.id
+      );
+    }
+  }
+  db.prepare('UPDATE status_templates SET linked_lorebook_id = NULL WHERE linked_lorebook_id = ?').run(lbId);
+}
+
+// Inspect all assets bound to a character before deletion or card update
+charactersRouter.get('/:id/linked-assets', (req, res) => {
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id) as any;
+  if (!row) {
+    res.status(404).json({ error: '角色卡不存在' });
+    return;
+  }
+  const card = mapCharacterRow(row);
+  const allOtherChars = db.prepare('SELECT id, linked_lorebook_ids FROM characters WHERE id != ?').all(row.id) as any[];
+  const allPersonas = db.prepare('SELECT id, linked_lorebook_ids FROM personas').all() as any[];
+
+  const lorebooks = (card.linkedLorebookIds || [])
+    .map((lbId) => {
+      const lb = db.prepare('SELECT id, name, entries FROM lorebooks WHERE id = ?').get(lbId) as any;
+      if (!lb) return null;
+      let sharedCount = 0;
+      for (const oc of allOtherChars) {
+        if (JSON.parse(oc.linked_lorebook_ids || '[]').includes(lbId)) sharedCount++;
+      }
+      for (const pe of allPersonas) {
+        if (JSON.parse(pe.linked_lorebook_ids || '[]').includes(lbId)) sharedCount++;
+      }
+      return {
+        id: lb.id,
+        name: lb.name,
+        entryCount: JSON.parse(lb.entries || '[]').length,
+        sharedWithOtherCount: sharedCount,
+      };
+    })
+    .filter(Boolean);
+
+  const regexRules = db
+    .prepare("SELECT id, name FROM regex_rules WHERE scope = 'character' AND target_id = ?")
+    .all(row.id) as Array<{ id: string; name: string }>;
+  const scripts = db
+    .prepare("SELECT id, name FROM scripts WHERE scope = 'character' AND target_id = ?")
+    .all(row.id) as Array<{ id: string; name: string }>;
+  const statusTemplates = db
+    .prepare("SELECT id, name FROM status_templates WHERE scope = 'character' AND target_id = ?")
+    .all(row.id) as Array<{ id: string; name: string }>;
+  const plugins = db
+    .prepare("SELECT id, name, icon FROM plugins WHERE scope = 'character' AND target_id = ?")
+    .all(row.id) as Array<{ id: string; name: string; icon: string }>;
+  const chatCount = ((db.prepare('SELECT COUNT(*) as c FROM chats WHERE character_id = ?').get(row.id) as any)?.c) || 0;
+
+  res.json({ lorebooks, regexRules, scripts, statusTemplates, plugins, chatCount });
+});
+
+// Update an existing character card in-place (preserving character.id & all chats!)
+charactersRouter.post('/:id/update-card', upload.single('file'), (req, res) => {
+  try {
+    const existing = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id) as any;
+    if (!existing) {
+      res.status(404).json({ error: '角色卡不存在' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: '请上传新版 PNG 或 JSON 格式的角色卡文件' });
+      return;
+    }
+
+    const originalName = req.file.originalname.toLowerCase();
+    let rawJson: Record<string, any>;
+    let nextAvatarPath: string | null = existing.avatar_path || null;
+    const updateAvatar = req.body?.updateAvatar !== '0';
+
+    if (originalName.endsWith('.png') || req.file.mimetype === 'image/png') {
+      rawJson = extractJsonFromPng(req.file.buffer);
+      if (updateAvatar) {
+        const avatarFilename = `${existing.id}.png`;
+        fs.writeFileSync(path.join(AVATARS_DIR, avatarFilename), req.file.buffer);
+        nextAvatarPath = `/avatars/${avatarFilename}?v=${Date.now()}`;
+      }
+    } else {
+      rawJson = JSON.parse(req.file.buffer.toString('utf8'));
+    }
+
+    const parsed = normalizeCharacterCardJson(rawJson);
+    const now = new Date().toISOString();
+    const strategy = String(req.body?.lorebookStrategy || 'replace'); // 'replace' | 'keep' | 'append'
+    const syncRegex = req.body?.syncRegex !== '0';
+    const syncScripts = req.body?.syncScripts !== '0';
+    let deleteOldLorebookIds: string[] = [];
+    try {
+      deleteOldLorebookIds = JSON.parse(req.body?.deleteOldLorebookIds || '[]');
+    } catch {
+      deleteOldLorebookIds = [];
+    }
+
+    const existingCard = mapCharacterRow(existing);
+    let nextLinkedIds: string[] = [...(existingCard.linkedLorebookIds || [])];
+    let newLorebook: { id: string; name: string; entryCount: number } | null = null;
+
+    if (
+      (strategy === 'replace' || strategy === 'append') &&
+      parsed.embeddedLorebook &&
+      parsed.embeddedLorebook.entries.length > 0
+    ) {
+      const newLbId = uuidv4();
+      db.prepare(
+        'INSERT INTO lorebooks (id, name, description, enabled_global, entries, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)'
+      ).run(
+        newLbId,
+        parsed.embeddedLorebook.name,
+        parsed.embeddedLorebook.description,
+        JSON.stringify(parsed.embeddedLorebook.entries),
+        now,
+        now
+      );
+      newLorebook = {
+        id: newLbId,
+        name: parsed.embeddedLorebook.name,
+        entryCount: parsed.embeddedLorebook.entries.length,
+      };
+      if (strategy === 'replace') {
+        nextLinkedIds = [newLbId];
+      } else {
+        nextLinkedIds = Array.from(new Set([...nextLinkedIds, newLbId]));
+      }
+    }
+
+    // Delete any old lorebooks the user explicitly checked for removal
+    let deletedOldLorebookCount = 0;
+    for (const oldLbId of deleteOldLorebookIds) {
+      if (oldLbId && oldLbId !== newLorebook?.id) {
+        unbindLorebookGlobally(oldLbId);
+        const r = db.prepare('DELETE FROM lorebooks WHERE id = ?').run(oldLbId);
+        if (r.changes > 0) deletedOldLorebookCount++;
+        nextLinkedIds = nextLinkedIds.filter((x) => x !== oldLbId);
+      }
+    }
+
+    // Preserve user's custom tags by merging with new card tags
+    const mergedTags = Array.from(new Set([...(existingCard.tags || []), ...(parsed.tags || [])]));
+
+    db.prepare(
+      `UPDATE characters SET
+        name = ?, avatar_path = ?, description = ?, personality = ?, scenario = ?, first_mes = ?,
+        alternate_greetings = ?, mes_example = ?, system_prompt = ?, post_history_instructions = ?,
+        creator_notes = ?, tags = ?, spec_version = ?, raw_card_json = ?,
+        linked_lorebook_id = ?, linked_lorebook_ids = ?, updated_at = ?
+      WHERE id = ?`
+    ).run(
+      parsed.name,
+      nextAvatarPath,
+      parsed.description,
+      parsed.personality,
+      parsed.scenario,
+      parsed.firstMes,
+      JSON.stringify(parsed.alternateGreetings),
+      parsed.mesExample,
+      parsed.systemPrompt,
+      parsed.postHistoryInstructions,
+      parsed.creatorNotes,
+      JSON.stringify(mergedTags),
+      parsed.specVersion,
+      parsed.rawCardJson,
+      nextLinkedIds[0] || null,
+      JSON.stringify(nextLinkedIds),
+      now,
+      existing.id
+    );
+
+    const importedRegexCount = syncRegex ? syncEmbeddedCardRegexes(existing.id, parsed.rawCardJson) : 0;
+    const scriptRes = syncScripts
+      ? syncEmbeddedScriptsForCharacter(existing.id, parsed.rawCardJson)
+      : { added: 0, updated: 0 };
+
+    const updatedRow = db.prepare('SELECT * FROM characters WHERE id = ?').get(existing.id);
+    res.json({
+      character: mapCharacterRow(updatedRow),
+      newLorebook,
+      importedRegexCount,
+      importedScriptCount: scriptRes.added + scriptRes.updated,
+      deletedOldLorebookCount,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || '角色卡更新失败' });
+  }
+});
+
 charactersRouter.delete('/:id', (req, res) => {
-  db.prepare("DELETE FROM scripts WHERE scope = 'character' AND target_id = ?").run(req.params.id);
-  db.prepare("DELETE FROM regex_rules WHERE scope = 'character' AND target_id = ?").run(req.params.id);
-  db.prepare("DELETE FROM status_templates WHERE scope = 'character' AND target_id = ?").run(req.params.id);
-  db.prepare("DELETE FROM plugins WHERE scope = 'character' AND target_id = ?").run(req.params.id);
-  db.prepare('DELETE FROM characters WHERE id = ?').run(req.params.id);
+  const charId = req.params.id;
+  const b = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+    selective?: boolean;
+    deleteLorebookIds?: string[];
+    deleteRegexIds?: string[];
+    deleteScriptIds?: string[];
+    deleteStatusTemplateIds?: string[];
+    deletePluginIds?: string[];
+  };
+
+  if (b.selective) {
+    // 1. Delete only checked lorebooks
+    for (const lbId of b.deleteLorebookIds || []) {
+      unbindLorebookGlobally(lbId);
+      db.prepare('DELETE FROM lorebooks WHERE id = ?').run(lbId);
+    }
+    // 2. Delete checked scoped assets; detach unchecked ones to global so they aren't orphaned
+    const delRegex = new Set(b.deleteRegexIds || []);
+    for (const r of db.prepare("SELECT id FROM regex_rules WHERE scope = 'character' AND target_id = ?").all(charId) as any[]) {
+      if (delRegex.has(r.id)) db.prepare('DELETE FROM regex_rules WHERE id = ?').run(r.id);
+      else db.prepare("UPDATE regex_rules SET scope = 'global', target_id = NULL WHERE id = ?").run(r.id);
+    }
+    const delScripts = new Set(b.deleteScriptIds || []);
+    for (const s of db.prepare("SELECT id FROM scripts WHERE scope = 'character' AND target_id = ?").all(charId) as any[]) {
+      if (delScripts.has(s.id)) db.prepare('DELETE FROM scripts WHERE id = ?').run(s.id);
+      else db.prepare("UPDATE scripts SET scope = 'global', target_id = NULL WHERE id = ?").run(s.id);
+    }
+    const delTpl = new Set(b.deleteStatusTemplateIds || []);
+    for (const t of db.prepare("SELECT id FROM status_templates WHERE scope = 'character' AND target_id = ?").all(charId) as any[]) {
+      if (delTpl.has(t.id)) db.prepare('DELETE FROM status_templates WHERE id = ?').run(t.id);
+      else db.prepare("UPDATE status_templates SET scope = 'global', target_id = NULL WHERE id = ?").run(t.id);
+    }
+    const delPl = new Set(b.deletePluginIds || []);
+    for (const p of db.prepare("SELECT id FROM plugins WHERE scope = 'character' AND target_id = ?").all(charId) as any[]) {
+      if (delPl.has(p.id)) db.prepare('DELETE FROM plugins WHERE id = ?').run(p.id);
+      else db.prepare("UPDATE plugins SET scope = 'global', target_id = NULL WHERE id = ?").run(p.id);
+    }
+  } else {
+    db.prepare("DELETE FROM scripts WHERE scope = 'character' AND target_id = ?").run(charId);
+    db.prepare("DELETE FROM regex_rules WHERE scope = 'character' AND target_id = ?").run(charId);
+    db.prepare("DELETE FROM status_templates WHERE scope = 'character' AND target_id = ?").run(charId);
+    db.prepare("DELETE FROM plugins WHERE scope = 'character' AND target_id = ?").run(charId);
+  }
+
+  db.prepare('DELETE FROM characters WHERE id = ?').run(charId);
   res.json({ ok: true });
 });

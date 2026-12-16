@@ -3,6 +3,7 @@ import { Upload, CheckCircle2, Save, Trash2, ArrowUp, ArrowDown, Plus, Search, C
 import type { Preset, PresetPromptBlock } from '../types';
 import { api } from '../api';
 import { ConflictBanner } from './ConflictBanner';
+import { DeleteWithAssetsModal, type LinkedAssetsData } from './DeleteWithAssetsModal';
 
 interface Props {
   presets: Preset[];
@@ -16,6 +17,8 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
   const [visibleBlocks, setVisibleBlocks] = useState(40);
   const [dragging, setDragging] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; assets: LinkedAssetsData } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const savedSnapshot = selected ? presets.find((p) => p.id === selected.id) : null;
   const isDirty = Boolean(selected && savedSnapshot && JSON.stringify(selected) !== JSON.stringify(savedSnapshot));
@@ -225,10 +228,15 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
                 </button>
                 <button
                   onClick={async () => {
-                    if (!window.confirm('确定删除这套预设？')) return;
-                    await api.deletePreset(selected.id);
-                    setSelected(null);
-                    onRefresh();
+                    try {
+                      const assets = await api.getPresetLinkedAssets(selected.id);
+                      setDeleteTarget({ id: selected.id, name: selected.name, assets });
+                    } catch {
+                      if (!window.confirm('确定删除这套预设？')) return;
+                      await api.deletePreset(selected.id);
+                      setSelected(null);
+                      onRefresh();
+                    }
                   }}
                   className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-rose-400"
                 >
@@ -406,6 +414,27 @@ export const PresetManager: React.FC<Props> = ({ presets, onRefresh }) => {
           </div>
         )}
       </div>
+
+      {deleteTarget && (
+        <DeleteWithAssetsModal
+          entityLabel="预设"
+          entityName={deleteTarget.name}
+          assets={deleteTarget.assets}
+          deleting={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async (payload) => {
+            setDeleting(true);
+            try {
+              await api.deletePreset(deleteTarget.id, payload);
+              if (selected?.id === deleteTarget.id) setSelected(null);
+              setDeleteTarget(null);
+              onRefresh();
+            } finally {
+              setDeleting(false);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -112,7 +112,57 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
-  deleteCharacter: (id: string) => req<{ ok: boolean }>(`/api/characters/${id}`, { method: 'DELETE' }),
+  getCharacterLinkedAssets: (id: string) =>
+    req<{
+      lorebooks: Array<{ id: string; name: string; entryCount: number; sharedWithOtherCount: number }>;
+      regexRules: Array<{ id: string; name: string }>;
+      scripts: Array<{ id: string; name: string }>;
+      statusTemplates: Array<{ id: string; name: string }>;
+      plugins: Array<{ id: string; name: string; icon: string }>;
+      chatCount: number;
+    }>(`/api/characters/${id}/linked-assets`),
+  updateCharacterCardFile: (
+    id: string,
+    file: File,
+    opts: {
+      lorebookStrategy: 'replace' | 'keep' | 'append';
+      deleteOldLorebookIds?: string[];
+      syncRegex?: boolean;
+      syncScripts?: boolean;
+      updateAvatar?: boolean;
+    }
+  ) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('lorebookStrategy', opts.lorebookStrategy);
+    fd.append('deleteOldLorebookIds', JSON.stringify(opts.deleteOldLorebookIds || []));
+    fd.append('syncRegex', opts.syncRegex === false ? '0' : '1');
+    fd.append('syncScripts', opts.syncScripts === false ? '0' : '1');
+    fd.append('updateAvatar', opts.updateAvatar === false ? '0' : '1');
+    return req<{
+      character: CharacterCard;
+      newLorebook: { id: string; name: string; entryCount: number } | null;
+      importedRegexCount: number;
+      importedScriptCount: number;
+      deletedOldLorebookCount: number;
+    }>(`/api/characters/${id}/update-card`, { method: 'POST', body: fd });
+  },
+  deleteCharacter: (
+    id: string,
+    options?: {
+      selective?: boolean;
+      deleteLorebookIds?: string[];
+      deleteRegexIds?: string[];
+      deleteScriptIds?: string[];
+      deleteStatusTemplateIds?: string[];
+      deletePluginIds?: string[];
+    }
+  ) =>
+    req<{ ok: boolean }>(`/api/characters/${id}`, {
+      method: 'DELETE',
+      headers: options ? { 'Content-Type': 'application/json' } : undefined,
+      body: options ? JSON.stringify(options) : undefined,
+    }),
 
   // Personas
   listPersonas: () => req<Persona[]>('/api/personas'),
@@ -155,7 +205,18 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ forceAll }),
     }),
-  deleteLorebook: (id: string) => req<{ ok: boolean }>(`/api/lorebooks/${id}`, { method: 'DELETE' }),
+  getLorebookLinkedAssets: (id: string) =>
+    req<{
+      statusTemplates: Array<{ id: string; name: string }>;
+      usedByCharacters: string[];
+      usedByPersonas: string[];
+    }>(`/api/lorebooks/${id}/linked-assets`),
+  deleteLorebook: (id: string, options?: { selective?: boolean; deleteStatusTemplateIds?: string[] }) =>
+    req<{ ok: boolean }>(`/api/lorebooks/${id}`, {
+      method: 'DELETE',
+      headers: options ? { 'Content-Type': 'application/json' } : undefined,
+      body: options ? JSON.stringify(options) : undefined,
+    }),
 
   // Presets
   listPresets: () => req<Preset[]>('/api/presets'),
@@ -178,7 +239,28 @@ export const api = {
       body: JSON.stringify(data),
     }),
   duplicatePreset: (id: string) => req<Preset>(`/api/presets/${id}/duplicate`, { method: 'POST' }),
-  deletePreset: (id: string) => req<{ ok: boolean }>(`/api/presets/${id}`, { method: 'DELETE' }),
+  getPresetLinkedAssets: (id: string) =>
+    req<{
+      regexRules: Array<{ id: string; name: string }>;
+      scripts: Array<{ id: string; name: string }>;
+      statusTemplates: Array<{ id: string; name: string }>;
+      plugins: Array<{ id: string; name: string; icon: string }>;
+    }>(`/api/presets/${id}/linked-assets`),
+  deletePreset: (
+    id: string,
+    options?: {
+      selective?: boolean;
+      deleteRegexIds?: string[];
+      deleteScriptIds?: string[];
+      deleteStatusTemplateIds?: string[];
+      deletePluginIds?: string[];
+    }
+  ) =>
+    req<{ ok: boolean }>(`/api/presets/${id}`, {
+      method: 'DELETE',
+      headers: options ? { 'Content-Type': 'application/json' } : undefined,
+      body: options ? JSON.stringify(options) : undefined,
+    }),
 
   // Regex
   listRegex: () => req<RegexRule[]>('/api/regex'),

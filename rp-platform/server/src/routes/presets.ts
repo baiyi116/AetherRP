@@ -189,11 +189,60 @@ presetsRouter.post('/:id/duplicate', (req, res) => {
   res.status(201).json(mapPresetRow(row));
 });
 
+presetsRouter.get('/:id/linked-assets', (req, res) => {
+  const presetId = req.params.id;
+  const regexRules = db
+    .prepare("SELECT id, name FROM regex_rules WHERE scope = 'preset' AND target_id = ?")
+    .all(presetId) as Array<{ id: string; name: string }>;
+  const scripts = db
+    .prepare("SELECT id, name FROM scripts WHERE scope = 'preset' AND target_id = ?")
+    .all(presetId) as Array<{ id: string; name: string }>;
+  const statusTemplates = db
+    .prepare("SELECT id, name FROM status_templates WHERE scope = 'preset' AND target_id = ?")
+    .all(presetId) as Array<{ id: string; name: string }>;
+  const plugins = db
+    .prepare("SELECT id, name, icon FROM plugins WHERE scope = 'preset' AND target_id = ?")
+    .all(presetId) as Array<{ id: string; name: string; icon: string }>;
+  res.json({ regexRules, scripts, statusTemplates, plugins });
+});
+
 presetsRouter.delete('/:id', (req, res) => {
-  db.prepare("DELETE FROM scripts WHERE scope = 'preset' AND target_id = ?").run(req.params.id);
-  db.prepare("DELETE FROM regex_rules WHERE scope = 'preset' AND target_id = ?").run(req.params.id);
-  db.prepare("DELETE FROM status_templates WHERE scope = 'preset' AND target_id = ?").run(req.params.id);
-  db.prepare("DELETE FROM plugins WHERE scope = 'preset' AND target_id = ?").run(req.params.id);
-  db.prepare('DELETE FROM presets WHERE id = ?').run(req.params.id);
+  const presetId = req.params.id;
+  const b = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+    selective?: boolean;
+    deleteRegexIds?: string[];
+    deleteScriptIds?: string[];
+    deleteStatusTemplateIds?: string[];
+    deletePluginIds?: string[];
+  };
+
+  if (b.selective) {
+    const delRegex = new Set(b.deleteRegexIds || []);
+    for (const r of db.prepare("SELECT id FROM regex_rules WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
+      if (delRegex.has(r.id)) db.prepare('DELETE FROM regex_rules WHERE id = ?').run(r.id);
+      else db.prepare("UPDATE regex_rules SET scope = 'global', target_id = NULL WHERE id = ?").run(r.id);
+    }
+    const delScripts = new Set(b.deleteScriptIds || []);
+    for (const s of db.prepare("SELECT id FROM scripts WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
+      if (delScripts.has(s.id)) db.prepare('DELETE FROM scripts WHERE id = ?').run(s.id);
+      else db.prepare("UPDATE scripts SET scope = 'global', target_id = NULL WHERE id = ?").run(s.id);
+    }
+    const delTpl = new Set(b.deleteStatusTemplateIds || []);
+    for (const t of db.prepare("SELECT id FROM status_templates WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
+      if (delTpl.has(t.id)) db.prepare('DELETE FROM status_templates WHERE id = ?').run(t.id);
+      else db.prepare("UPDATE status_templates SET scope = 'global', target_id = NULL WHERE id = ?").run(t.id);
+    }
+    const delPl = new Set(b.deletePluginIds || []);
+    for (const p of db.prepare("SELECT id FROM plugins WHERE scope = 'preset' AND target_id = ?").all(presetId) as any[]) {
+      if (delPl.has(p.id)) db.prepare('DELETE FROM plugins WHERE id = ?').run(p.id);
+      else db.prepare("UPDATE plugins SET scope = 'global', target_id = NULL WHERE id = ?").run(p.id);
+    }
+  } else {
+    db.prepare("DELETE FROM scripts WHERE scope = 'preset' AND target_id = ?").run(presetId);
+    db.prepare("DELETE FROM regex_rules WHERE scope = 'preset' AND target_id = ?").run(presetId);
+    db.prepare("DELETE FROM status_templates WHERE scope = 'preset' AND target_id = ?").run(presetId);
+    db.prepare("DELETE FROM plugins WHERE scope = 'preset' AND target_id = ?").run(presetId);
+  }
+  db.prepare('DELETE FROM presets WHERE id = ?').run(presetId);
   res.json({ ok: true });
 });
